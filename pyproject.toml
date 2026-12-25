@@ -14,9 +14,16 @@ requires-python = ">=3.10"
 dependencies = [
     "pydantic>=2.0",
     "pypdf>=5.0",
+    "Pillow>=10.0",
 ]
 
 [project.optional-dependencies]
+qwen = [
+    "torch>=2.1.0",
+    "torchaudio>=2.1.0",
+    "qwen-tts>=0.1.0",
+    "soundfile>=0.12.1",
+]
 dsp = [
     "pedalboard>=0.8.0",
     "pyloudnorm>=0.1.1",

@@ -14,7 +14,9 @@ Features:
 from __future__ import annotations
 import html
 import os
+import posixpath
 import re
+import urllib.parse
 import zipfile
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
@@ -232,6 +234,34 @@ class NavItem:
         return f"NavItem({self.label}, {self.src}, parent={self.parent_label}, children={len(self.children)})"
 
 
+def _resolve_epub_href(base_dir: str, href: str, fallback_dir: str = "") -> str:
+    """Normalizes and URL-decodes an EPUB manifest/nav href relative to base_dir."""
+    clean = urllib.parse.unquote(href.strip()).replace("\\", "/")
+    anchor = ""
+    if "#" in clean:
+        clean, anchor = clean.split("#", 1)
+    if clean.startswith("/"):
+        joined = posixpath.normpath(clean.lstrip("/"))
+    elif base_dir:
+        base_norm = posixpath.normpath(base_dir.replace("\\", "/").strip("/"))
+        if clean == base_norm or clean.startswith(f"{base_norm}/"):
+            joined = posixpath.normpath(clean)
+        else:
+            joined = posixpath.normpath(f"{base_norm}/{clean}")
+    elif fallback_dir:
+        fb_norm = posixpath.normpath(fallback_dir.replace("\\", "/").strip("/"))
+        if clean == fb_norm or clean.startswith(f"{fb_norm}/"):
+            joined = posixpath.normpath(clean)
+        else:
+            joined = posixpath.normpath(f"{fb_norm}/{clean}")
+    else:
+        joined = posixpath.normpath(clean)
+    joined = joined.lstrip("/")
+    if joined == ".":
+        joined = ""
+    return f"{joined}#{anchor}" if anchor else joined
+
+
 def _parse_ncx_nav_tree(elem: ET.Element, opf_dir: str = "", parent_label: Optional[str] = None) -> List[NavItem]:
     """Recursively parses EPUB 2 NCX navMap preserving parent-child hierarchy."""
     items: List[NavItem] = []
@@ -248,10 +278,7 @@ def _parse_ncx_nav_tree(elem: ET.Element, opf_dir: str = "", parent_label: Optio
                     src_attr = sub.attrib.get("src", "").strip()
 
             if lbl_elem and src_attr:
-                if opf_dir and not src_attr.startswith(opf_dir):
-                    full_src = f"{opf_dir}/{src_attr}".replace("\\", "/").lstrip("/")
-                else:
-                    full_src = src_attr
+                full_src = _resolve_epub_href(opf_dir, src_attr)
 
                 child_navs = _parse_ncx_nav_tree(child, opf_dir=opf_dir, parent_label=lbl_elem)
                 item = NavItem(label=lbl_elem, src=full_src, parent_label=parent_label, children=child_navs)
@@ -281,12 +308,7 @@ def _parse_epub3_nav_tree(elem: ET.Element, nav_base_dir: str = "", opf_dir: str
                 raw_text = "".join(a_elem.itertext()).strip()
                 clean_lbl = " ".join(html.unescape(raw_text).split())
                 if clean_lbl and href:
-                    if nav_base_dir and not href.startswith(nav_base_dir):
-                        full_src = f"{nav_base_dir}/{href}".replace("\\", "/").lstrip("/")
-                    elif opf_dir and not href.startswith(opf_dir):
-                        full_src = f"{opf_dir}/{href}".replace("\\", "/").lstrip("/")
-                    else:
-                        full_src = href.lstrip("/")
+                    full_src = _resolve_epub_href(nav_base_dir, href, fallback_dir=opf_dir)
 
                     child_navs = []
                     if nested_list is not None:
@@ -730,7 +752,7 @@ class ForensicEPUBParser:
                     media_type = elem.attrib.get("media-type", "")
                     properties = elem.attrib.get("properties", "")
                     if item_id and href:
-                        full_href = f"{opf_dir}/{href}".replace("\\", "/").lstrip("/") if opf_dir else href
+                        full_href = _resolve_epub_href(opf_dir, href)
                         manifest[item_id] = full_href
                         if "ncx" in media_type.lower() or item_id.lower() in ("ncx", "toc.ncx"):
                             toc_href = full_href
@@ -1067,7 +1089,7 @@ class ForensicEPUBParser:
                             raw_text=sp["content"],
                             normalized_text=norm_txt,
                             provenance=prov_copy,
-                            warnings=warns,
+                            semantic_metadata={"normalization_warnings": warns} if warns else {},
                         )
                     )
             return expanded

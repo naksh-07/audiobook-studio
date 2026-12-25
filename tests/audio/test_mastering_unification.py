@@ -116,21 +116,27 @@ class TestMasteringUnification(unittest.TestCase):
 
         self.assertTrue(out_rendered.exists())
         # The output must NOT be boosted to -19 LUFS! It should remain very quiet
-        with wave.open(str(master), "rb") as wf:
-            raw = wf.readframes(wf.getnframes())
-            if wf.getsampwidth() == 3:
-                samples = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3)
-                int24 = (samples[:, 0].astype(np.int32) |
-                         (samples[:, 1].astype(np.int32) << 8) |
-                         (samples[:, 2].astype(np.int32) << 16))
-                int24[int24 >= 0x800000] -= 0x1000000
-                max_amp = np.max(np.abs(int24))
-                # In 24-bit space (peak 8,388,607), unamplified signal stays < 100,000 (~ -40 dBFS)
-                self.assertLess(max_amp, 100000)
-            else:
-                samples = np.frombuffer(raw, dtype=np.int16)
-                max_amp = np.max(np.abs(samples))
-                self.assertLess(max_amp, 1000)
+        try:
+            import soundfile as sf
+
+            data, _ = sf.read(str(master), dtype="float32")
+            peak_norm = float(np.max(np.abs(data)))
+            self.assertLess(peak_norm, 100000 / 8388607.0)
+        except ImportError:
+            with wave.open(str(master), "rb") as wf:
+                raw = wf.readframes(wf.getnframes())
+                if wf.getsampwidth() == 3:
+                    samples = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3)
+                    int24 = (samples[:, 0].astype(np.int32) |
+                             (samples[:, 1].astype(np.int32) << 8) |
+                             (samples[:, 2].astype(np.int32) << 16))
+                    int24[int24 >= 0x800000] -= 0x1000000
+                    max_amp = np.max(np.abs(int24))
+                    self.assertLess(max_amp, 100000)
+                else:
+                    samples = np.frombuffer(raw, dtype=np.int16)
+                    max_amp = np.max(np.abs(samples))
+                    self.assertLess(max_amp, 1000)
 
     def test_process_and_master_dialogue_stem_unification(self):
         """AP-01: Verify dialogue runner end-to-end executes MasteringEngineV2 and creates disk ledger."""

@@ -30,7 +30,11 @@ class PDFLayoutReconstructor:
 
             if "/Contents" not in page:
                 return []
-            fonts = page._layout_mode_fonts()
+            if hasattr(page, "_layout_mode_fonts"):
+                fonts = page._layout_mode_fonts()
+            else:
+                from pypdf._page import _create_fonts, _get_font_resources, _get_page_resources
+                fonts = _create_fonts(_get_font_resources(_get_page_resources(page)))
             ops = iter(ContentStream(page["/Contents"].get_object(), page.pdf, "bytes").operations)
             state_mgr = TextStateManager()
             tj_ops = []

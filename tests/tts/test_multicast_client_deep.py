@@ -131,11 +131,18 @@ def test_multicast_produce_screenplay_with_formants_and_takebank(tmp_path, multi
     assert abs(result.integrated_lufs - (-19.0)) <= 1.0
     assert result.qc_passed is True
 
-    # Validate output WAV file
-    with wave.open(str(result.master_audio_path), "rb") as wf:
-        assert wf.getnchannels() in (1, 2)
-        assert wf.getframerate() in (24000, 48000)
-        assert wf.getnframes() > 0
+    # Validate output WAV file (supports FFmpeg 24-bit WAVE_FORMAT_EXTENSIBLE 65534)
+    try:
+        with wave.open(str(result.master_audio_path), "rb") as wf:
+            assert wf.getnchannels() in (1, 2)
+            assert wf.getframerate() in (24000, 48000)
+            assert wf.getnframes() > 0
+    except wave.Error:
+        import soundfile as sf
+        info = sf.info(str(result.master_audio_path))
+        assert info.channels in (1, 2)
+        assert info.samplerate in (24000, 48000)
+        assert info.frames > 0
 
 
 def test_multicast_attribution_audit_failure(multicast_orchestrator, tmp_path):

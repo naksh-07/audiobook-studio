@@ -31,8 +31,8 @@ def test_model_adapter_registry_resolution():
     assert registry.get_adapter("gemini-3.8-flash-preview") is gemini_ad
     assert registry.get_adapter("qwen3-tts-large") is qwen_ad
 
-    # Fallback to default
-    assert registry.get_adapter("unknown-model-xyz") is gemini_ad
+    # Fallback to default (qwen3-tts is now the primary default)
+    assert registry.get_adapter("unknown-model-xyz") is qwen_ad
 
 
 def test_gemini_adapter_metadata_and_validation():
@@ -61,24 +61,28 @@ def test_gemini_adapter_metadata_and_validation():
     assert len(warnings) == 0
 
 
-def test_qwen_adapter_metadata_and_mock_synthesis():
+def test_qwen_adapter_metadata_and_fail_closed_validation():
     adapter = QwenTTSAdapter("qwen3-tts")
     meta = adapter.get_model_metadata()
 
-    assert meta["model_name"] == "qwen3-tts"
-    assert meta["supports_reference_audio"] is True
+    assert meta["model_name"] == "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+    assert meta["supports_reference_audio"] is False
+    assert meta["supports_speech_metadata"] is True
+    assert "ryan" in meta["supported_voices"]
 
     req = CanonicalTTSRequest(
         segment_uid="seg_02",
         literary_text="यह एक परीक्षण है।",
         spoken_text="यह एक परीक्षण है।",
         voice_id="CustomVoice_01",
+        language="hi-IN",
         delivery_intent=DeliveryIntent(emotion="whisper", delivery_style="whisper"),
     )
 
-    # Test synthesis in simulation mode when endpoint is not live
-    chunk = adapter.synthesize_chunk(req)
-    assert chunk.segment_uid == "seg_02"
-    assert chunk.sample_rate == 24000
-    assert chunk.duration_sec > 0
-    assert len(chunk.pcm_bytes) > 0
+    compat, errors = adapter.validate_request_compatibility(req)
+    assert compat is False
+    assert any("speaker" in e.lower() for e in errors)
+    assert any("hindi" in e.lower() for e in errors)
+
+    with pytest.raises(ValueError):
+        adapter.synthesize_chunk(req)

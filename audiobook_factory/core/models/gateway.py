@@ -103,131 +103,13 @@ class ModelGateway:
     ) -> GenerationResult:
         """
         [DISABLED BY SYSTEM POLICY - TTS ONLY ARCHITECTURE]
-        All text tasks must be handled inside Antigravity via subagent invocations.
+        All text tasks must be handled locally/offline or inside Antigravity.
         """
-        # ponytail: root deadbolt - external text generation disabled
         raise RuntimeError(
             "External API calls for text generation are permanently disabled. "
-            "All intelligence tasks (novel research, glossary, translation, screenplay, casting) "
-            "must be executed directly inside Antigravity via subagent invocations. "
-            "Only Gemini Flash TTS speech synthesis is permitted."
+            "Use offline scripting (script --mode solo|dialogue|screenplay) or Antigravity subagents. "
+            "Only speech synthesis (Qwen3-TTS local or Gemini TTS) is permitted."
         )
-
-        while retries <= max_retries:
-            preferred_key = self.anti_ban_guard.affinity.get_affinity_key(session_id) if session_id else None
-            plan = self.router.resolve_plan(
-                task=task,
-                preferred_provider=preferred_provider,
-                min_tier=min_tier,
-                modality=Modality.TEXT,
-                identity=identity,
-                model_override=model,
-                preferred_key_alias=preferred_key,
-            )
-            try:
-                if session_id and not self.anti_ban_guard.affinity.get_affinity_key(session_id):
-                    self.anti_ban_guard.affinity.bind_affinity(session_id, plan.key_alias)
-
-                # Shield 1, 3, 4, 5, 7: Pre-request gate checks & pacing
-                self.anti_ban_guard.pre_request_gate(
-                    key_alias=plan.key_alias,
-                    word_count=word_count,
-                    session_id=session_id,
-                    fast_mode=fast_mode,
-                )
-
-                # Execute request via chosen adapter
-                result = plan.adapter.generate_text(
-                    model=plan.model_id,
-                    prompt=prompt,
-                    api_key=plan.api_key,
-                    system_instruction=system_instruction,
-                    thinking_budget=thinking_budget,
-                    temperature=temperature,
-                    max_output_tokens=max_output_tokens,
-                    response_json=response_json,
-                    **kwargs,
-                )
-
-                # Record success in SQLite and circuit breaker
-                self.lease_manager.record_success(
-                    api_key_or_hash=plan.lease.key_hash,
-                    model=plan.model_id,
-                    provider=plan.provider,
-                    tokens_used=result.tokens_used,
-                )
-                self.anti_ban_guard.post_request_audit(
-                    key_alias=plan.key_alias,
-                    status_code=200,
-                    model=plan.model_id,
-                    session_id=session_id,
-                )
-
-                return result
-
-            except ApiHttpError as e:
-                last_error = e
-                norm_err = self.anti_ban_guard.post_request_audit(
-                    key_alias=plan.key_alias,
-                    status_code=e.status_code,
-                    error_body=e.error_body,
-                    headers=e.headers,
-                    provider=plan.provider,
-                    model=plan.model_id,
-                    session_id=session_id,
-                )
-
-                logger.warning(
-                    f"  [GATEWAY ERROR] {plan.provider}/{plan.model_id} returned {norm_err.category}: {norm_err.message} "
-                    f"(action: {norm_err.suggested_action})"
-                )
-
-                # Clear session affinity on any error so retries rotate to a fresh healthy key
-                if session_id:
-                    self.anti_ban_guard.affinity.clear_affinity(session_id)
-
-                # Handle suggested actions
-                if norm_err.suggested_action == "ROTATE_KEY":
-                    if norm_err.category == "DAILY_QUOTA_EXHAUSTED":
-                        self.lease_manager.mark_daily_quota_exhausted(
-                            api_key_or_hash=plan.lease.key_hash,
-                            error_msg=norm_err.message,
-                            model=plan.model_id,
-                            provider=plan.provider,
-                        )
-                    elif norm_err.category == "INVALID_KEY":
-                        self.lease_manager.mark_invalid(
-                            api_key_or_hash=plan.lease.key_hash,
-                            error_msg=norm_err.message,
-                            provider=plan.provider,
-                        )
-                elif norm_err.suggested_action == "COOL_DOWN":
-                    # Put current key on backoff (minimum 60s to allow provider sliding rate window to reset)
-                    self.lease_manager.mark_temporary_backoff(
-                        api_key_or_hash=plan.lease.key_hash,
-                        backoff_seconds=max(norm_err.wait_sec, 60.0),
-                        error_msg=norm_err.message,
-                        model=plan.model_id,
-                        provider=plan.provider,
-                    )
-                    if not fast_mode:
-                        time.sleep(min(norm_err.wait_sec, 2.0))
-                elif norm_err.suggested_action == "ROTATE_MODEL":
-                    # Clear explicit model override on model-level failure so router can pick next candidate
-                    model = None
-                elif not norm_err.is_retryable:
-                    raise
-
-                retries += 1
-
-
-            finally:
-                # Always safely release lease back to SQLite
-                self.lease_manager.release_lease(plan.lease.lease_id)
-
-        if last_error:
-            raise last_error
-        raise RuntimeError("Generation failed after maximum retries.")
 
     def synthesize_speech(
         self,

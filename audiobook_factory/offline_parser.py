@@ -5,13 +5,193 @@ Provides 100% offline rule-based dialogue/narration parsing and narrator super-c
 without external LLM calls.
 """
 
+from __future__ import annotations
+
 import re
-from typing import Dict, Any, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+
 from audiobook_factory.script_builder import (
-    clean_screenplay_pass2,
     build_narrator_script,
+    clean_screenplay_pass2,
     normalize_speech_text,
 )
+
+# English speech verbs for heuristic speaker & emotion detection (novel-agnostic).
+_ENG_SPEECH_VERBS = (
+    r"said|asked|replied|answered|whispered|murmured|muttered|shouted|yelled|"
+    r"screamed|cried|called|snapped|barked|growled|sighed|laughed|chuckled|"
+    r"breathed|hissed|demanded|urged|warned|added|continued|observed|noted|"
+    r"exclaimed|stammered|pleaded|begged|admitted|agreed|insisted|countered|"
+    r"interrupted|finished|began|spoke|told|explained|remarked|commented|"
+    r"reported|concluded|declared|announced|promised|suggested|wondered|mused|"
+    r"groaned|gasped|recalled|remembered|repeated"
+)
+_ENG_STOP_SPEAKERS = {
+    "i", "we", "you", "he", "she", "it", "they", "them", "him", "her",
+    "the", "a", "an", "and", "but", "or", "so", "then", "now", "here", "there",
+    "this", "that", "these", "those", "someone", "somebody", "anyone", "nobody",
+    "everyone", "voice", "voices", "man", "woman", "boy", "girl", "child",
+    "his", "hers", "their", "our", "my", "your", "just", "only", "still", "never",
+    "always", "again", "already", "finally", "slowly", "softly", "quietly",
+    "suddenly", "quickly", "gently", "firmly", "coldly", "warmly", "sharply",
+    "when", "while", "after", "before", "from", "with", "into", "onto", "for",
+    "yes", "no", "well", "oh", "ah", "however", "meanwhile", "instead", "outside",
+    "inside", "down", "up", "chapter", "part", "book", "scene", "act",
+}
+
+_ENG_TAG_AFTER_RE = re.compile(
+    rf"\b((?:(?:Mr|Mrs|Ms|Dr|Prof|Sir|Lord|Lady|Captain|Detective)\.?\s+)?[A-Z][a-zA-Z'-]+(?:\s+[A-Z][a-zA-Z'-]+)?)\s+(?:{_ENG_SPEECH_VERBS})\b"
+)
+_ENG_TAG_INV_RE = re.compile(
+    rf"\b(?:{_ENG_SPEECH_VERBS})\s+((?:(?:Mr|Mrs|Ms|Dr|Prof|Sir|Lord|Lady|Captain|Detective)\.?\s+)?[A-Z][a-zA-Z'-]+(?:\s+[A-Z][a-zA-Z'-]+)?)\b"
+)
+_ENG_ACTION_SUBJ_RE = re.compile(
+    r"(?:^|[.!?]\s+)([A-Z][a-zA-Z'-]+)\s+(?:[a-z]+ed|did|was|were|had|shook|nodded|turned|smiled|frowned|stepped|paused|stared|looked|glanced|leaned|sat|stood|rose|sighed|laughed|took|put|set|held|opened|closed|dropped|pulled|pushed|raised|lowered|crossed|descended|climbed|walked|ran|froze|waited|hesitated|kept|heard|saw|felt|spoke|began|went|came|knew|thought|left)\b"
+)
+
+_ENG_EMOTION_CUES: Tuple[Tuple[Tuple[str, ...], str], ...] = (
+    (("whisper", "hush", "softly", "quietly", "murmur", "breath"), "whispering"),
+    (("shout", "yell", "scream", "roar", "bellow", "bark"), "urgent"),
+    (("laugh", "chuckl", "grin", "smil", "amused"), "happy"),
+    (("sigh", "sob", "weep", "cried", "mourn", "sadly", "soft"), "sad"),
+    (("snap", "hiss", "growl", "mutter", "coldly", "sharply", "frown", "angr"), "tense"),
+)
+
+
+def _infer_english_speaker(
+    prev_text: str,
+    next_text: str,
+    active_characters: List[str],
+    recent_dialogue_speakers: List[str],
+) -> str:
+    """
+    Heuristically detects an English speaker from surrounding speech tags & action beats:
+    1. Explicit speech tag after quote ("...", Elena said / "...", said Marcus)
+    2. Explicit speech tag before quote (Elena said, "...")
+    3. Action beat subject in the preceding sentence (Julian did not look up... "...")
+    4. Known character name appearing in preceding sentence
+    5. Trailing action/name mention only if nothing precedes
+    6. Most recent active dialogue speaker
+    """
+    context_after = next_text[:90].strip()
+    context_before = prev_text[-140:].strip()
+
+    def _clean_candidate(raw: str) -> Optional[str]:
+        cand = raw.strip(" ,.;:!?\"'—–-")
+        if not cand or len(cand) < 2:
+            return None
+        first_word = cand.split()[0].lower().rstrip(".")
+        if first_word in _ENG_STOP_SPEAKERS:
+            return None
+        return cand
+
+    # 1. Explicit trailing speech tag: `"...", Elena said` or `"...", said Marcus`
+    for pattern in (_ENG_TAG_AFTER_RE, _ENG_TAG_INV_RE):
+        m = pattern.match(context_after) or pattern.search(context_after[:45])
+        if m:
+            cand = _clean_candidate(m.group(1))
+            if cand:
+                return cand
+
+    # 2. Explicit leading speech tag: `Elena said, "..."` or `said Marcus, "..."`
+    for pattern in (_ENG_TAG_AFTER_RE, _ENG_TAG_INV_RE):
+        matches = list(pattern.finditer(context_before))
+        for m in reversed(matches):
+            cand = _clean_candidate(m.group(1))
+            if cand:
+                return cand
+
+    # 3. Leading action beat subject: `Julian did not look up. He set his pen down. "..."`
+    beat_matches = list(_ENG_ACTION_SUBJ_RE.finditer(context_before))
+    for m in reversed(beat_matches):
+        cand = _clean_candidate(m.group(1))
+        if cand:
+            return cand
+
+    # 4. Known character name mentioned in preceding text (right-most wins)
+    best_prev: Optional[Tuple[int, str]] = None
+    for ac in active_characters:
+        if not ac or ac in ("Narrator", "Foley"):
+            continue
+        for m in re.finditer(rf"\b{re.escape(ac)}\b", context_before, re.IGNORECASE):
+            if best_prev is None or m.start() >= best_prev[0]:
+                best_prev = (m.start(), ac)
+    if best_prev:
+        return best_prev[1]
+
+    # 5. Fallback: known character name in trailing context (only when no preceding clue)
+    for ac in sorted(active_characters, key=len, reverse=True):
+        if ac and ac not in ("Narrator", "Foley") and re.search(rf"\b{re.escape(ac)}\b", context_after, re.IGNORECASE):
+            return ac
+
+    # 6. Pronoun / untagged continuation: alternate between recent 2 speakers when available.
+    if len(recent_dialogue_speakers) >= 2 and recent_dialogue_speakers[-1] != recent_dialogue_speakers[-2]:
+        return recent_dialogue_speakers[-2]
+    if recent_dialogue_speakers:
+        return recent_dialogue_speakers[-1]
+    return "Narrator"
+
+
+_ENG_QUOTE_DOUBLE_RE = re.compile(r'["“]([^"”]+)["”]')
+# Matches British single-quoted dialogue ('...') while ignoring intra-word apostrophes (won't, butcher's)
+# and short leading elisions ('im, 'em, 'tis, 'twas).
+_ENG_QUOTE_SINGLE_RE = re.compile(
+    r"(?:(?<=^)|(?<=[\s(\[—–\-]))'(?!im\b|em\b|tis\b|twas\b|n\b|d\b|s\b|re\b|ve\b|ll\b|m\b)([^'\n]+(?:['’](?:[a-zA-Z]|im\b|em\b|s\b|t\b|d\b|re\b|ve\b|ll\b|m\b)[^'\n]*)*)'(?=$|[\s.,!?;:)\—–\]\"”])",
+    re.UNICODE,
+)
+
+
+def _split_english_quote_parts(paragraph: str) -> Optional[List[str]]:
+    """
+    Splits a paragraph into alternating [narration, quote, narration, quote, ...] parts.
+    Detects whether a paragraph uses double quotes ("..." / “...”) OR British single quotes ('...'),
+    preventing nested double quotes inside British dialogue (e.g. 'drop the "sir"') from
+    shattering the outer single-quoted line.
+    """
+    p = paragraph.strip()
+    starts_single = p.startswith(("'", "‘")) and not p.startswith(('"', "“"))
+    double_matches = list(_ENG_QUOTE_DOUBLE_RE.finditer(p))
+    single_matches = [
+        m for m in _ENG_QUOTE_SINGLE_RE.finditer(p) if re.search(r"[A-Za-z]", m.group(1))
+    ]
+
+    # Prefer single-quote parsing when paragraph starts with a single quote or has far more
+    # single-quoted speech than double-quoted spans (classic UK/Orbit/Gollancz typography).
+    use_single = False
+    if single_matches:
+        if not double_matches or starts_single:
+            use_single = True
+        else:
+            double_chars = sum(len(m.group(1)) for m in double_matches)
+            single_chars = sum(len(m.group(1)) for m in single_matches)
+            if single_chars > double_chars * 1.5:
+                use_single = True
+
+    if use_single:
+        parts: List[str] = []
+        pos = 0
+        for m in single_matches:
+            parts.append(p[pos : m.start()])
+            parts.append(m.group(1))
+            pos = m.end()
+        parts.append(p[pos:])
+        return parts
+
+    if double_matches:
+        return _ENG_QUOTE_DOUBLE_RE.split(p)
+    return None
+
+
+def _infer_english_emotion(dialogue_text: str, context_tag: str) -> str:
+    ctx_low = context_tag.lower()
+    for keys, emotion in _ENG_EMOTION_CUES:
+        if any(k in ctx_low for k in keys):
+            return emotion
+    if "?" in dialogue_text:
+        return "curious"
+    if "!" in dialogue_text:
+        return "excited"
+    return "neutral"
 
 
 def build_narrator_superchunks(
@@ -20,16 +200,13 @@ def build_narrator_superchunks(
     max_words: int = 550,
 ) -> List[Dict[str, Any]]:
     """
-    Quota-Efficient Narrator Super-Chunking Engine.
-    Consolidates entire novel chapters (all dialogues + narration) into maximum-capacity
-    speech blocks (up to ~550 words per chunk) voiced entirely by Narrator.
-    Minimizes API requests by 85-90% while preserving natural breathing pauses.
+    Consolidates novel chapters into clean speech blocks voiced by Narrator.
+    Respects max_words per chunk while preserving paragraph & sentence boundaries.
     """
     clean_text = text.strip()
     if not clean_text:
         return []
 
-    # Hindi dialogue dash normalization: turns 'कहा- दीदी...' into 'कहा, "... दीदी...'
     hindi_dialogue_dash = re.compile(
         r"([^।?!.\n]{1,35}?(?:ने\s*(?:कहा|पूछा|जवाब\s*दिया|बोला|बोली)|कहता\s*है|कहती\s*है|कहता|कहती|पूछता|पूछती|बोला|बोली|कहा\s*था|कहा|जवाब\s*दिया|जवाब\s*देती|कह\s*देती\s*थी|हंसते\s*हुए\s*कहता|हंसते\s*हुए\s*कहा|हंसकर\s*कहा))\s*[-—:]\s*",
         re.DOTALL,
@@ -38,13 +215,11 @@ def build_narrator_superchunks(
     raw_paragraphs = clean_text.split("\n\n")
     paragraphs = []
 
-    # Pre-process paragraphs: split mega-paragraphs if any single paragraph > max_words
     for p in raw_paragraphs:
         p_strip = p.strip()
         if not p_strip:
             continue
-        p_words = len(p_strip.split())
-        if p_words <= max_words:
+        if len(p_strip.split()) <= max_words:
             paragraphs.append(p_strip)
         else:
             sentence_delims = r"([।?!.\n])\s*"
@@ -67,33 +242,29 @@ def build_narrator_superchunks(
     curr_words = 0
 
     for p in paragraphs:
-        # Chapter header detection
         if p.startswith("#"):
             if curr_paras:
-                chunks.append(("\n\n".join(curr_paras), 800))
+                chunks.append(("\n\n".join(curr_paras), 800, "narration"))
                 curr_paras = []
                 curr_words = 0
-            chunks.append((p.lstrip("#").strip(), 1200))
+            chunks.append((p.lstrip("#").strip(), 1200, "chapter_header"))
             continue
 
-        # Scene break detection
         if p in ("---", "* * *", "***", "— — —", "___"):
             if curr_paras:
-                chunks.append(("\n\n".join(curr_paras), 1200))
+                chunks.append(("\n\n".join(curr_paras), 1200, "narration"))
                 curr_paras = []
                 curr_words = 0
             continue
 
-        # Format Hindi dialogue dashes to natural spoken pauses
         if is_hindi or any("\u0900" <= ch <= "\u097f" for ch in p):
             p_formatted = hindi_dialogue_dash.sub(r'\1, "... ', p)
         else:
             p_formatted = p
 
         words_in_p = len(p_formatted.split())
-
         if curr_words + words_in_p > max_words and curr_paras:
-            chunks.append(("\n\n".join(curr_paras), 800))
+            chunks.append(("\n\n".join(curr_paras), 800, "narration"))
             curr_paras = [p_formatted]
             curr_words = words_in_p
         else:
@@ -101,10 +272,10 @@ def build_narrator_superchunks(
             curr_words += words_in_p
 
     if curr_paras:
-        chunks.append(("\n\n".join(curr_paras), 1000))
+        chunks.append(("\n\n".join(curr_paras), 1000, "narration"))
 
     segments = []
-    for idx, (chunk_text, pause_ms) in enumerate(chunks, 1):
+    for idx, (chunk_text, pause_ms, seg_type) in enumerate(chunks, 1):
         cleaned = normalize_speech_text(chunk_text, is_hindi=is_hindi)
         cleaned = re.sub(r"\[(?:whispers|whispering)\]", "<whisper>", cleaned, flags=re.IGNORECASE)
         cleaned = re.sub(r"\[(?:sighs|sigh)\]", "<sigh>", cleaned, flags=re.IGNORECASE)
@@ -114,11 +285,11 @@ def build_narrator_superchunks(
 
         segments.append({
             "index": idx,
-            "type": "narration",
+            "type": seg_type,
             "speaker": "Narrator",
             "text": cleaned,
             "emotion": "neutral",
-            "style": "master cinematic audiobook narration with expressive emotional dialogue modulations and atmospheric suspense",
+            "style": "calm, warm, measured audiobook narrator with clear diction and natural pacing",
             "pause_after_ms": pause_ms,
         })
 
@@ -143,19 +314,24 @@ def parse_literature_offline(
 
     mode = (mode or "narrator").lower()
 
-    if mode in ("narrator", "superchunk", "auto"):
+    if mode in ("solo", "narrator", "superchunk", "auto"):
         return build_narrator_superchunks(clean_text, is_hindi=is_hindi, max_words=max_chunk_words)
 
     if mode == "screenplay":
         raw_items = []
         lines = clean_text.splitlines()
-        script_pattern = re.compile(r"^([A-Za-z0-9_\u0900-\u097F\s]{2,25})[:–—\-]\s*(.+)$")
+        # Allow dots in titles ('Dr. Vance:') & hyphens inside names ('Elena-Marie:');
+        # require colon/en-dash/em-dash (or spaced hyphen ' - ') and skip URLs.
+        script_pattern = re.compile(
+            r"^([A-Za-z0-9_.\u0900-\u097F][A-Za-z0-9_.\-\u0900-\u097F\s]{1,28}?)(?:[:–—]|\s+-\s+)\s*(.+)$"
+        )
+        _url_schemes = {"http", "https", "ftp", "mailto", "file"}
         for line in lines:
             line_str = line.strip()
             if not line_str:
                 continue
             m = script_pattern.match(line_str)
-            if m:
+            if m and m.group(1).strip().lower() not in _url_schemes and not m.group(2).strip().startswith("//"):
                 spk = m.group(1).strip()
                 dia = m.group(2).strip()
                 spk_lower = spk.lower()
@@ -195,7 +371,7 @@ def parse_literature_offline(
     )
     eng_quote_pat = re.compile(r'["“]([^"”]+)["”]')
 
-    active_characters = []
+    active_characters: List[str] = []
     if character_roster and "characters" in character_roster:
         chars = character_roster["characters"]
         if isinstance(chars, dict):
@@ -203,11 +379,32 @@ def parse_literature_offline(
         elif isinstance(chars, list):
             active_characters = [c.get("english_name", "") for c in chars if isinstance(c, dict)]
 
-    paragraphs = [p.strip() for p in clean_text.split("\n\n") if p.strip()]
-    raw_items = []
-    recent_dialogue_speakers = []
+    raw_paragraphs = [p.strip() for p in clean_text.split("\n\n") if p.strip()]
+    # Merge consecutive multi-paragraph quotes where paragraph N opens a quote without closing it.
+    paragraphs: List[str] = []
+    pi = 0
+    while pi < len(raw_paragraphs):
+        cur_p = raw_paragraphs[pi]
+        open_q = len(re.findall(r'["“]', cur_p))
+        while (
+            open_q % 2 == 1
+            and pi + 1 < len(raw_paragraphs)
+            and cur_p.startswith(('"', '“'))
+            and re.search(r'["”]', raw_paragraphs[pi + 1])
+            and not raw_paragraphs[pi + 1].startswith(("#", "---", "***"))
+        ):
+            pi += 1
+            cur_p = f"{cur_p} {raw_paragraphs[pi]}"
+            open_q = len(re.findall(r'["“”]', cur_p))
+            if open_q % 2 == 0:
+                break
+        paragraphs.append(cur_p)
+        pi += 1
 
-    for p_clean in paragraphs:
+    raw_items: List[Dict[str, Any]] = []
+    recent_dialogue_speakers: List[str] = []
+
+    for para_idx, p_clean in enumerate(paragraphs):
         if p_clean.startswith("#"):
             raw_items.append({
                 "index": len(raw_items) + 1,
@@ -224,7 +421,11 @@ def parse_literature_offline(
                 raw_items[-1]["pause_after_ms"] = max(raw_items[-1].get("pause_after_ms", 600), 1200)
             continue
 
-        h_matches = list(hindi_cue_pattern.finditer(p_clean)) if (is_hindi or any("\u0900" <= ch <= "\u097f" for ch in p_clean)) else []
+        h_matches = (
+            list(hindi_cue_pattern.finditer(p_clean))
+            if (is_hindi or any("\u0900" <= ch <= "\u097f" for ch in p_clean))
+            else []
+        )
 
         if h_matches:
             first_start = h_matches[0].start()
@@ -258,7 +459,7 @@ def parse_literature_offline(
                     stop_words = {
                         "इस", "पर", "तो", "जैसे", "अक्सर", "मुझसे", "ने", "भी", "हंसते", "हुए",
                         "कहता", "कहती", "पूछता", "पूछती", "बोला", "बोली", "कहा", "था", "थी", "है",
-                        "जवाब", "दिया", "देती", "देता", "कर", "हंसकर"
+                        "जवाब", "दिया", "देती", "देता", "कर", "हंसकर",
                     }
                     clean_words = [w for w in words if w and w not in stop_words]
                     if clean_words:
@@ -295,9 +496,9 @@ def parse_literature_offline(
                 })
             continue
 
-        quotes = eng_quote_pat.findall(p_clean)
-        if quotes:
-            parts = eng_quote_pat.split(p_clean)
+        # Prefer double quotes; also support British single-quoted dialogue ('...') novels.
+        parts = _split_english_quote_parts(p_clean)
+        if parts:
             for p_idx, part in enumerate(parts):
                 part_strip = part.strip()
                 if not part_strip:
@@ -305,39 +506,43 @@ def parse_literature_offline(
                 if p_idx % 2 == 1:
                     prev_part = parts[p_idx - 1] if p_idx > 0 else ""
                     next_part = parts[p_idx + 1] if p_idx + 1 < len(parts) else ""
-                    context_tag = (prev_part[-60:] + " " + next_part[:60]).strip()
+                    context_tag = f"{prev_part[-90:]} {next_part[:90]}".strip()
 
-                    spk = "Character"
-                    for ac in active_characters:
-                        if ac.lower() in context_tag.lower():
-                            spk = ac
-                            break
-                    if spk == "Character":
-                        spk = recent_dialogue_speakers[-1] if recent_dialogue_speakers else "Narrator"
+                    spk = _infer_english_speaker(
+                        prev_text=prev_part,
+                        next_text=next_part,
+                        active_characters=active_characters,
+                        recent_dialogue_speakers=recent_dialogue_speakers,
+                    )
+                    if spk not in ("Narrator", "Foley"):
+                        if spk not in active_characters:
+                            active_characters.append(spk)
+                        if not recent_dialogue_speakers or recent_dialogue_speakers[-1] != spk:
+                            recent_dialogue_speakers.append(spk)
+                        if len(recent_dialogue_speakers) > 4:
+                            recent_dialogue_speakers = recent_dialogue_speakers[-4:]
 
-                    emo = "neutral"
-                    if "?" in part_strip:
-                        emo = "curious"
-                    elif "!" in part_strip:
-                        emo = "excited"
-
+                    emo = _infer_english_emotion(part_strip, context_tag)
                     raw_items.append({
                         "index": len(raw_items) + 1,
                         "type": "dialogue",
                         "speaker": spk,
                         "text": part_strip,
                         "emotion": emo,
-                        "pause_after_ms": 450,
+                        "pause_after_ms": 420,
+                        "_para_idx": para_idx,
                     })
                 else:
-                    if len(part_strip.split()) > 3:
+                    # Preserve all prose/action beats/speech tags (never silently drop short lines).
+                    if re.search(r"[A-Za-z0-9\u0900-\u097F]", part_strip):
                         raw_items.append({
                             "index": len(raw_items) + 1,
                             "type": "narration",
                             "speaker": "Narrator",
                             "text": part_strip,
                             "emotion": "neutral",
-                            "pause_after_ms": 600,
+                            "pause_after_ms": 450,
+                            "_para_idx": para_idx,
                         })
             continue
 
@@ -355,5 +560,4 @@ def parse_literature_offline(
                 "pause_after_ms": 600,
             })
 
-    cleaned = clean_screenplay_pass2(raw_items, is_hindi=is_hindi, character_roster=character_roster)
-    return cleaned
+    return clean_screenplay_pass2(raw_items, is_hindi=is_hindi, character_roster=character_roster)

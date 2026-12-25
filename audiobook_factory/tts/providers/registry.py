@@ -33,12 +33,12 @@ class ModelCapabilities(BaseModel):
 
 # Standard Fallback Cascades
 DEFAULT_FALLBACK_CASCADES: Dict[str, List[str]] = {
+    "qwen3-tts": [],
+    "qwen/qwen3-tts-12hz-1.7b-customvoice": [],
     "gemini-3.8-flash-tts": ["gemini-2.5-flash-tts", "gemini-2.0-flash-tts"],
     "gemini-3.8-flash": ["gemini-2.5-flash", "gemini-2.0-flash"],
     "gemini-2.5-flash": ["gemini-2.0-flash", "gemini-3.8-flash"],
     "gemini-2.0-flash": ["gemini-2.5-flash", "gemini-3.8-flash"],
-    "qwen3-tts": ["gemini-3.8-flash", "gemini-3.8-flash-tts", "gemini-2.5-flash"],
-    "qwen3-tts-custom": ["qwen3-tts", "gemini-3.8-flash", "gemini-3.8-flash-tts"],
 }
 
 
@@ -52,7 +52,7 @@ class ModelAdapterRegistry:
         self._adapters: Dict[str, BaseTTSModelAdapter] = {}
         self._capabilities: Dict[str, ModelCapabilities] = {}
         self._fallback_chains: Dict[str, List[str]] = dict(DEFAULT_FALLBACK_CASCADES)
-        self._default_model: str = "gemini-3.8-flash-tts"
+        self._default_model: str = "qwen3-tts"
         self._lock = threading.Lock()
 
     def register(

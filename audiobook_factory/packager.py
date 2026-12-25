@@ -295,7 +295,7 @@ def package_m4b_audiobook(
             f.write(f"file '{safe_path}'\n")
 
             # Match title from metadata if available using real chapter number
-            m_ch = re.search(r"chapter_(\d+)", cf.stem, re.IGNORECASE)
+            m_ch = re.search(r"chapter[_-]?(\d+)", cf.stem, re.IGNORECASE)
             real_ch = int(m_ch.group(1)) if m_ch else idx
             chap_title = f"Chapter {real_ch}"
             if "chapters" in metadata and isinstance(metadata["chapters"], list):

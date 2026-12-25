@@ -803,8 +803,21 @@ class VocalDSPProcessor:
 
     @staticmethod
     def _read_wav(file_path: Path) -> Tuple[np.ndarray, int]:
-        """Reads WAV file into float32 stereo numpy array [-1.0, 1.0]."""
-        with wave.open(str(file_path.resolve()), "rb") as wf:
+        """Reads WAV file (including FFmpeg 24-bit WAVE_FORMAT_EXTENSIBLE 65534) into float32 stereo array [-1.0, 1.0]."""
+        resolved = str(file_path.resolve())
+        try:
+            import soundfile as sf
+
+            data, sr = sf.read(resolved, dtype="float32", always_2d=True)
+            if data.shape[1] == 1:
+                data = np.column_stack((data[:, 0], data[:, 0]))
+            elif data.shape[1] > 2:
+                data = data[:, :2]
+            return np.nan_to_num(data, nan=0.0, posinf=1.0, neginf=-1.0), int(sr)
+        except Exception:
+            pass
+
+        with wave.open(resolved, "rb") as wf:
             sr = wf.getframerate()
             ch = wf.getnchannels()
             sw = wf.getsampwidth()

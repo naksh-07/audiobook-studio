@@ -248,13 +248,25 @@ class NetSilenceProcessor:
 
         out_parts = []
         last_idx = 0
+        xfade_len = min(int(sample_rate * 0.005), max(1, (target_hops * hop_size) // 4))
         for cut_start, cut_len in trim_regions:
-            out_parts.append(samples[last_idx:cut_start])
-            last_idx = cut_start + cut_len
+            left = samples[last_idx:cut_start].copy()
+            right_start = cut_start + cut_len
+            if xfade_len > 1 and len(left) >= xfade_len and right_start + xfade_len <= len(samples):
+                t = np.linspace(0.0, np.pi, xfade_len, dtype=np.float32)
+                fade_out = 0.5 * (1.0 + np.cos(t))
+                fade_in = 0.5 * (1.0 - np.cos(t))
+                seam = left[-xfade_len:] * fade_out + samples[right_start : right_start + xfade_len] * fade_in
+                out_parts.append(left[:-xfade_len])
+                out_parts.append(seam)
+                last_idx = right_start + xfade_len
+            else:
+                out_parts.append(left)
+                last_idx = right_start
 
         out_parts.append(samples[last_idx:])
         res = np.concatenate(out_parts)
-        return res.astype(np.int16).tobytes()
+        return np.clip(res, -32768.0, 32767.0).astype(np.int16).tobytes()
 
     @classmethod
     def calculate_net_silence_ms(

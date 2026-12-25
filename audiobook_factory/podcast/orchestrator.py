@@ -40,7 +40,7 @@ from audiobook_factory.dramaturgy.contracts import DramaticPlan
 from audiobook_factory.podcast.persona_engine import HostPersonaEngine
 from audiobook_factory.tts_dispatcher import TTSDispatcher
 from audiobook_factory.mastering import concatenate_and_master_chapter, get_ffmpeg
-from audiobook_factory.soundscape import get_audio_duration
+from audiobook_factory.audio_utils import get_audio_duration
 
 
 class PodcastOrchestrator:

@@ -51,10 +51,18 @@ class ForensicPDFEngine:
             import pypdf
             with open(self.file_path, "rb") as f:
                 reader = pypdf.PdfReader(f)
+                if getattr(reader, "is_encrypted", False):
+                    raise ValueError(f"PDF is password-protected/encrypted: {self.file_path.name}")
                 for page in reader.pages:
                     text = PDFLayoutReconstructor.extract_page_reading_order(page)
                     raw_pages.append(text)
-        except Exception:
+        except ValueError:
+            raise
+        except Exception as exc:
+            import logging
+            logging.getLogger("AudiobookFactory").warning(
+                f"[!] Failed to read PDF '{self.file_path.name}': {exc}"
+            )
             raw_pages = []
 
         if not raw_pages:

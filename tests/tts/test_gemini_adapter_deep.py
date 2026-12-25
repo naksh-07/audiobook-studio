@@ -78,8 +78,24 @@ def test_build_style_descriptor_directing_nlp():
     assert "understated natural dialogue (never theatrical)" in conv_style
 
 
+from types import SimpleNamespace
+
+
+def _fake_lease():
+    return SimpleNamespace(
+        lease_id="lease_test_01",
+        key_hash="hash_test_01",
+        key_alias="key_test0001",
+        api_key="test-fake-gemini-key",
+        provider="gemini",
+    )
+
+
+@patch("audiobook_factory.core.models.lease_manager.KeyLeaseManager.release_lease")
+@patch("audiobook_factory.core.models.lease_manager.KeyLeaseManager.record_success")
+@patch("audiobook_factory.core.models.lease_manager.KeyLeaseManager.acquire_lease", side_effect=lambda *a, **kw: _fake_lease())
 @patch("urllib.request.urlopen")
-def test_gemini_synthesis_success(mock_urlopen):
+def test_gemini_synthesis_success(mock_urlopen, _mock_acq, _mock_ok, _mock_rel):
     """Tests full synthesis flow with WAV candidate parsing."""
     wav_bytes = _generate_mock_wav_bytes(duration_sec=0.8)
     b64_audio = base64.b64encode(wav_bytes).decode("utf-8")
@@ -116,8 +132,12 @@ def test_gemini_synthesis_success(mock_urlopen):
     assert len(chunk.pcm_bytes) > 0
 
 
+@patch("audiobook_factory.core.models.lease_manager.KeyLeaseManager.release_lease")
+@patch("audiobook_factory.core.models.lease_manager.KeyLeaseManager.mark_temporary_backoff")
+@patch("audiobook_factory.core.models.lease_manager.KeyLeaseManager.record_success")
+@patch("audiobook_factory.core.models.lease_manager.KeyLeaseManager.acquire_lease", side_effect=lambda *a, **kw: _fake_lease())
 @patch("urllib.request.urlopen")
-def test_gemini_synthesis_retry_on_http_429(mock_urlopen):
+def test_gemini_synthesis_retry_on_http_429(mock_urlopen, _mock_acq, _mock_ok, _mock_backoff, _mock_rel):
     """Tests automatic retry and key rotation when encountering an HTTP 429."""
     wav_bytes = _generate_mock_wav_bytes(duration_sec=0.5)
     b64_audio = base64.b64encode(wav_bytes).decode("utf-8")

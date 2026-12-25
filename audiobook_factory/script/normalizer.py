@@ -32,6 +32,23 @@ def normalize_speech_text(text: str, is_hindi: bool = False) -> str:
     text = re.sub(r"#\s*(\d+)", rf"{num_word}\1", text)
     text = text.replace("#", "")
 
+    # Currency numbers in natural spoken order: $50 -> 50 dollars, ₹500 -> 500 rupees
+    if is_hindi:
+        text = re.sub(r"\$\s*(\d+(?:[.,]\d+)?)", r"\1 डॉलर", text)
+        text = re.sub(r"₹\s*(\d+(?:[.,]\d+)?)", r"\1 रुपये", text)
+        text = re.sub(r"€\s*(\d+(?:[.,]\d+)?)", r"\1 यूरो", text)
+        text = re.sub(r"£\s*(\d+(?:[.,]\d+)?)", r"\1 पाउंड", text)
+    else:
+        text = re.sub(r"\$\s*(\d+(?:[.,]\d+)?)", r"\1 dollars", text)
+        text = re.sub(r"₹\s*(\d+(?:[.,]\d+)?)", r"\1 rupees", text)
+        text = re.sub(r"€\s*(\d+(?:[.,]\d+)?)", r"\1 euros", text)
+        text = re.sub(r"£\s*(\d+(?:[.,]\d+)?)", r"\1 pounds", text)
+
+    # Strip inline Markdown emphasis (*word*, **word**, `code`) without touching '* * *' scene breaks
+    text = re.sub(r"\*\*([^\s*][^*]*?)\*\*", r"\1", text)
+    text = re.sub(r"(?<!\*)\*([^\s*][^*]*?)\*(?!\*)", r"\1", text)
+    text = re.sub(r"`([^`]+)`", r"\1", text)
+
     # Universal symbol replacements
     symbols = {
         "&": " and " if not is_hindi else " और ",

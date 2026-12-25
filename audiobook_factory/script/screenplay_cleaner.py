@@ -295,6 +295,7 @@ def clean_screenplay_pass2(
             "is_interruption",
             "hesitation_pause_ms",
             "silence_intent",
+            "_para_idx",
         ):
             if field in sanitized_item:
                 entry[field] = sanitized_item[field]
@@ -492,6 +493,10 @@ def stitch_split_dialogue_turns(segments: List[Dict[str, Any]]) -> List[Dict[str
             and segments[i + 2].get("type") == "dialogue"
             and segments[i].get("speaker") == segments[i + 2].get("speaker")
             and segments[i + 1].get("type") == "narration"
+            and (
+                segments[i].get("_para_idx") is None
+                or segments[i].get("_para_idx") == segments[i + 2].get("_para_idx")
+            )
         ):
             narr_text = segments[i + 1].get("text", "").strip()
             narr_words = len(narr_text.split())
@@ -506,6 +511,9 @@ def stitch_split_dialogue_turns(segments: List[Dict[str, Any]]) -> List[Dict[str
             if is_speech_tag:
                 d1 = segments[i].get("text", "").strip()
                 d2 = segments[i + 2].get("text", "").strip().lstrip(",। ")
+                # Preserve mid-sentence comma when second half continues in lowercase.
+                if d2 and d2[0].islower() and d1.endswith("."):
+                    d1 = d1[:-1] + ","
 
                 # Format narrative lead-in
                 narr_lead = narr_text
@@ -536,8 +544,9 @@ def stitch_split_dialogue_turns(segments: List[Dict[str, Any]]) -> List[Dict[str
         stitched.append(segments[i])
         i += 1
 
-    # Re-index all segments sequentially
+    # Re-index all segments sequentially and strip internal paragraph marker.
     for idx, seg in enumerate(stitched, 1):
         seg["index"] = idx
+        seg.pop("_para_idx", None)
 
     return stitched

@@ -31,13 +31,15 @@ def test_registry_capabilities_and_metadata():
     caps_qwen = registry.get_capabilities("qwen3-tts")
     assert caps_qwen is not None
     assert caps_qwen.provider == "alibaba/qwen"
-    assert caps_qwen.supports_voice_conditioning is True
+    assert caps_qwen.supports_voice_conditioning is False
+    assert caps_qwen.supports_speech_metadata is True
 
 
 def test_registry_fallback_chains():
     registry = ModelAdapterRegistry()
     assert "gemini-2.5-flash" in registry.get_fallback_chain("gemini-3.8-flash")
-    assert "gemini-3.8-flash" in registry.get_fallback_chain("qwen3-tts")
+    # Local Qwen3-TTS fails closed instead of silently routing to paid cloud Gemini.
+    assert registry.get_fallback_chain("qwen3-tts") == []
 
 
 def test_registry_dynamic_register_and_unregister():

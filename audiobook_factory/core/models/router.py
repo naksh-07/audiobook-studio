@@ -124,6 +124,12 @@ class RequestRouter:
             min_tier=min_tier,
             modality=modality,
         )
+        # Never route TTS synthesis workloads to non-speech audio/music models (e.g. lyria-*).
+        if task.lower() == "tts":
+            all_matching = [
+                m for m in all_matching
+                if "tts" in m.model_id.lower() or "speech" in m.model_id.lower()
+            ]
         existing_ids = {c.model_id for c in candidate_models}
         for m in all_matching:
             if m.model_id not in existing_ids:

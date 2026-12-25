@@ -4,7 +4,7 @@ Audiobook Factory - Translation Entity Discovery Compatibility Shim.
 =====================================================================
 NOTE: This module serves as a backward-compatible adapter.
 The authoritative standalone implementation has moved to Room 1.5:
-[`audiobook_factory.glossary`](file:///c:/Users/Suraj/Documents/antigravity/optimistic-kepler/audiobook_factory/glossary/).
+[`audiobook_factory.glossary`](../glossary/).
 
 Exports:
 - DiscoveredEntity

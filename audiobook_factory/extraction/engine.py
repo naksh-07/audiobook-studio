@@ -81,6 +81,13 @@ class ExtractionEngine:
 
         output_base_dir = Path(output_base_dir).resolve()
         ext = input_file.suffix.lower()
+        supported_exts = (".epub", ".pdf", ".txt", ".md")
+        if ext not in supported_exts:
+            raise ValueError(
+                f"Unsupported file format: {ext or '(none)'}. "
+                f"Supported formats: {', '.join(supported_exts)}"
+            )
+
         if book_id:
             raw_slug = str(book_id).lower()
         else:
@@ -102,15 +109,20 @@ class ExtractionEngine:
 
         file_size_bytes = input_file.stat().st_size
         file_sha256 = compute_sha256(input_file)
-        ext = input_file.suffix.lower()
 
         if not quiet:
             print(f"[*] Ingesting book: '{input_file.name}' (Format: {ext.upper()}, Size: {file_size_bytes / (1024*1024):.2f} MB)...")
 
-        # 1. Preserve Raw Source
+        # 1. Preserve Raw Source (refresh archived copy if source SHA-256 changed)
         raw_copy_path = raw_dir / f"source_original{ext}"
         raw_copied = False
-        if not raw_copy_path.exists():
+        needs_copy = not raw_copy_path.exists()
+        if not needs_copy:
+            try:
+                needs_copy = compute_sha256(raw_copy_path) != file_sha256
+            except Exception:
+                needs_copy = True
+        if needs_copy:
             try:
                 shutil.copy2(input_file, raw_copy_path)
                 raw_copied = True

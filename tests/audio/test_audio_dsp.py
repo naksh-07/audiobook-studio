@@ -124,13 +124,20 @@ class TestAudioDSPProcessor(unittest.TestCase):
         self.assertTrue(output_wav.exists())
         self.assertIn(result.backend_used, ["pedalboard_juce_v2", "ffmpeg_dual_pass_linear"])
 
-        # Validate master audio format
-        with wave.open(str(output_wav), "rb") as wf:
-            self.assertEqual(wf.getnchannels(), 2)
-            self.assertEqual(wf.getsampwidth(), 3)  # 24-bit PCM
-            self.assertEqual(wf.getframerate(), 48000)
-            frames = wf.getnframes()
-            self.assertGreater(frames, 0)
+        # Validate master audio format (handles FFmpeg 24-bit WAVE_FORMAT_EXTENSIBLE 65534)
+        try:
+            with wave.open(str(output_wav), "rb") as wf:
+                self.assertEqual(wf.getnchannels(), 2)
+                self.assertEqual(wf.getsampwidth(), 3)  # 24-bit PCM
+                self.assertEqual(wf.getframerate(), 48000)
+                self.assertGreater(wf.getnframes(), 0)
+        except wave.Error:
+            import soundfile as sf
+            info = sf.info(str(output_wav))
+            self.assertEqual(info.channels, 2)
+            self.assertEqual(info.subtype, "PCM_24")
+            self.assertEqual(info.samplerate, 48000)
+            self.assertGreater(info.frames, 0)
 
         # True Peak ceiling verification
         self.assertLessEqual(result.true_peak_dbtp, -1.4)

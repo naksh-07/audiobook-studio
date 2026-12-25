@@ -9,7 +9,7 @@ import json
 import re
 
 from audiobook_factory.logger import logger
-from audiobook_factory.soundscape import get_audio_duration
+from audiobook_factory.audio_utils import get_audio_duration
 from audiobook_factory.audio.editorial import DialogueEditorialBridge
 from audiobook_factory.mastering_contracts import MasteringRequest, MasteringProfile
 from audiobook_factory.mastering_engine import MasteringEngineV2
