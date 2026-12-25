@@ -194,7 +194,7 @@ class NetSilenceProcessor:
         sample_rate: int = 24000,
         max_silence_ms: int = 480,
         target_silence_ms: int = 320,
-        silence_threshold_db: float = -42.0,
+        silence_threshold_db: float = -48.0,
     ) -> bytes:
         """
         Finds and compresses excessive internal pauses (> max_silence_ms) down to target_silence_ms

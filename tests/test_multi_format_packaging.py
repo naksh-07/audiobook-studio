@@ -73,7 +73,7 @@ def test_package_project_dispatch(tmp_path):
     proj_dir = tmp_path / "mock_project"
     proj_dir.mkdir(parents=True, exist_ok=True)
 
-    with patch("audiobook_factory.packaging.multi_format.package_m4b_audiobook", return_value=proj_dir / "book.m4b") as mock_m4b, \
+    with patch("audiobook_factory.packaging.multi_format.M4BBookPackager.package_audiobook", return_value=proj_dir / "book.m4b") as mock_m4b, \
          patch("audiobook_factory.packaging.multi_format.package_podcast_episodes", return_value=[proj_dir / "ep1.m4a"]) as mock_pod:
 
         # 1. Audiobook mode

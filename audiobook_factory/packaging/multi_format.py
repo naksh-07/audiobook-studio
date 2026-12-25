@@ -14,7 +14,8 @@ import subprocess
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Literal
 
-from audiobook_factory.packager import package_m4b_audiobook, get_audio_duration_ms
+from audiobook_factory.audio.packager import M4BBookPackager
+from audiobook_factory.packager import get_audio_duration_ms
 from audiobook_factory.packaging.chapter_metadata import ChapterMetadataGenerator
 from audiobook_factory.podcast.contracts import PodcastEpisodePlan
 from audiobook_factory.tts.constants import get_ffmpeg
@@ -133,7 +134,8 @@ def package_project(
 
     if format_mode in ("audiobook", "both"):
         logger.info(f"[*] Packaging Audiobook M4B for {project_dir.name}...")
-        m4b_path = package_m4b_audiobook(
+        packager = M4BBookPackager()
+        m4b_path = packager.package_audiobook(
             project_dir=project_dir,
             cover_image=cover_image,
             enforce_gate6=enforce_gate6,

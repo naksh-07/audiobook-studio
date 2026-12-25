@@ -37,6 +37,12 @@ _ENG_STOP_SPEAKERS = {
     "when", "while", "after", "before", "from", "with", "into", "onto", "for",
     "yes", "no", "well", "oh", "ah", "however", "meanwhile", "instead", "outside",
     "inside", "down", "up", "chapter", "part", "book", "scene", "act",
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    "january", "february", "march", "april", "may", "june", "july", "august",
+    "september", "october", "november", "december",
+    "tears", "silence", "wind", "rain", "god", "nothing", "everything", "something",
+    "anything", "everyone", "everybody", "morning", "evening", "night", "today",
+    "tomorrow", "yesterday", "never", "please", "sorry", "thanks", "thank",
 }
 
 _ENG_TAG_AFTER_RE = re.compile(
@@ -277,18 +283,22 @@ def build_narrator_superchunks(
     segments = []
     for idx, (chunk_text, pause_ms, seg_type) in enumerate(chunks, 1):
         cleaned = normalize_speech_text(chunk_text, is_hindi=is_hindi)
-        cleaned = re.sub(r"\[(?:whispers|whispering)\]", "<whisper>", cleaned, flags=re.IGNORECASE)
-        cleaned = re.sub(r"\[(?:sighs|sigh)\]", "<sigh>", cleaned, flags=re.IGNORECASE)
-        cleaned = re.sub(r"\[(?:gasp|gasps)\]", "<gasp>", cleaned, flags=re.IGNORECASE)
-        cleaned = re.sub(r"\[(?:pause|silence)\]", "<short pause>", cleaned, flags=re.IGNORECASE)
-        cleaned = re.sub(r"\[(?:laugh|chuckle)\]", "<laugh>", cleaned, flags=re.IGNORECASE)
+        # Do NOT emit Gemini XML tags (<whisper>, <short pause>) — Qwen3-TTS reads them aloud.
+        emotion = "neutral"
+        if re.search(r"\[(?:whispers|whispering)\]", cleaned, flags=re.IGNORECASE):
+            emotion = "whispering"
+        elif re.search(r"\[(?:laugh|chuckle)\]", cleaned, flags=re.IGNORECASE):
+            emotion = "happy"
+        cleaned = re.sub(r"\[(?:pause|silence)\]", " ... ", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\[(?:whispers|whispering|sighs|sigh|gasp|gasps|laugh|chuckle)\]", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
 
         segments.append({
             "index": idx,
             "type": seg_type,
             "speaker": "Narrator",
             "text": cleaned,
-            "emotion": "neutral",
+            "emotion": emotion,
             "style": "calm, warm, measured audiobook narrator with clear diction and natural pacing",
             "pause_after_ms": pause_ms,
         })
@@ -380,24 +390,37 @@ def parse_literature_offline(
             active_characters = [c.get("english_name", "") for c in chars if isinstance(c, dict)]
 
     raw_paragraphs = [p.strip() for p in clean_text.split("\n\n") if p.strip()]
-    # Merge consecutive multi-paragraph quotes where paragraph N opens a quote without closing it.
+    # Merge consecutive multi-paragraph quotes where paragraph N opens a double or British single quote without closing it.
+    def _has_unclosed_quote(para: str) -> Optional[str]:
+        if para.startswith(('"', "“")):
+            if len(re.findall(r'["“”]', para)) % 2 == 1 and not para.endswith(('"', "”")):
+                return "double"
+        if para.startswith(("'", "‘")) and not para.startswith(('"', "“")):
+            edges = re.findall(
+                r"(?:^|[\s(\[—–\-])'(?!im\b|em\b|tis\b|twas\b|n\b|d\b|s\b|re\b|ve\b|ll\b|m\b)|‘|['’](?=$|[\s.,!?;:)\—–\]])",
+                para,
+            )
+            if len(edges) % 2 == 1 and not re.search(r"['’]$", para):
+                return "single"
+        return None
+
     paragraphs: List[str] = []
     pi = 0
     while pi < len(raw_paragraphs):
         cur_p = raw_paragraphs[pi]
-        open_q = len(re.findall(r'["“]', cur_p))
+        q_kind = _has_unclosed_quote(cur_p)
         while (
-            open_q % 2 == 1
+            q_kind is not None
             and pi + 1 < len(raw_paragraphs)
-            and cur_p.startswith(('"', '“'))
-            and re.search(r'["”]', raw_paragraphs[pi + 1])
             and not raw_paragraphs[pi + 1].startswith(("#", "---", "***"))
         ):
-            pi += 1
-            cur_p = f"{cur_p} {raw_paragraphs[pi]}"
-            open_q = len(re.findall(r'["“”]', cur_p))
-            if open_q % 2 == 0:
+            nxt = raw_paragraphs[pi + 1]
+            has_close = bool(re.search(r'["”]', nxt)) if q_kind == "double" else bool(re.search(r"['’]", nxt))
+            if not has_close:
                 break
+            pi += 1
+            cur_p = f"{cur_p} {nxt}"
+            q_kind = _has_unclosed_quote(cur_p)
         paragraphs.append(cur_p)
         pi += 1
 
@@ -547,8 +570,8 @@ def parse_literature_offline(
             continue
 
         w_count = len(p_clean.split())
-        if w_count > 350:
-            sub_chunks = build_narrator_script(p_clean, is_hindi=is_hindi)
+        if w_count > max_chunk_words or len(p_clean) > 580:
+            sub_chunks = build_narrator_superchunks(p_clean, is_hindi=is_hindi, max_words=max_chunk_words)
             raw_items.extend(sub_chunks)
         else:
             raw_items.append({

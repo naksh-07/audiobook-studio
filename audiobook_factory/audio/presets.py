@@ -63,6 +63,8 @@ class MasteringPreset:
     min_tail_pad_ms: int = 20
     analog_warmth: float = 0.0        # 0.0 off; ~0.18 gentle tube/tape harmonic blend
     booth_reverb_wet: float = 0.0     # 0.0 off; ~0.032 smooth diffuse micro-booth IR (no aecho comb)
+    narrator_max_chunk_gain_db: float = 3.5
+    dialogue_max_chunk_gain_db: float = 5.0
 
 
 MASTERING_PRESETS: Dict[str, MasteringPreset] = {
@@ -77,6 +79,7 @@ MASTERING_PRESETS: Dict[str, MasteringPreset] = {
         head_pad_sec=0.40,
         tail_pad_sec=1.20,
         limiter_ceiling_db=-1.6,
+        min_tail_pad_ms=45,
     ),
     "warm": MasteringPreset(
         name="warm",
@@ -91,12 +94,13 @@ MASTERING_PRESETS: Dict[str, MasteringPreset] = {
             "equalizer=f=3200:width_type=q:w=1.2:g=1.5,"
             "highshelf=f=9500:g=1.0,"
             "deesser=i=0.08:m=0.35:f=0.48:s=o,"
-            "acompressor=threshold=-20dB:ratio=2.4:attack=18:release=140:makeup=2:knee=6"
+            "acompressor=threshold=-20dB:ratio=2.0:attack=22:release=160:makeup=1.5:knee=6"
         ),
         room_tone_dbfs=-62.0,
         head_pad_sec=0.60,
         tail_pad_sec=2.00,
         limiter_ceiling_db=-1.6,
+        min_tail_pad_ms=45,
     ),
     "podcast": MasteringPreset(
         name="podcast",
@@ -110,12 +114,13 @@ MASTERING_PRESETS: Dict[str, MasteringPreset] = {
             "equalizer=f=350:width_type=q:w=1.4:g=-1.8,"
             "equalizer=f=3500:width_type=q:w=1.2:g=2.5,"
             "deesser=i=0.10:m=0.40:f=0.50:s=o,"
-            "acompressor=threshold=-18dB:ratio=3.0:attack=12:release=110:makeup=3:knee=5"
+            "acompressor=threshold=-18dB:ratio=2.6:attack=16:release=130:makeup=2.0:knee=5"
         ),
         room_tone_dbfs=-64.0,
         head_pad_sec=0.35,
         tail_pad_sec=1.00,
         limiter_ceiling_db=-1.1,
+        min_tail_pad_ms=45,
     ),
     "studio_clear": MasteringPreset(
         name="studio_clear",
@@ -134,34 +139,34 @@ MASTERING_PRESETS: Dict[str, MasteringPreset] = {
             "equalizer=f=6800:width_type=q:w=2.2:g=-1.8,"
             "highshelf=f=11000:g=1.2,"
             "deesser=i=0.10:m=0.35:f=0.46:s=o,"
-            "acompressor=threshold=-22dB:ratio=1.9:attack=25:release=160:makeup=1.5:knee=8"
+            "acompressor=threshold=-22dB:ratio=1.8:attack=26:release=170:makeup=1.0:knee=8"
         ),
         room_tone_dbfs=None,
         head_pad_sec=0.40,
         tail_pad_sec=1.40,
         limiter_ceiling_db=-1.6,
+        min_tail_pad_ms=45,
     ),
     "clear_cast": MasteringPreset(
         name="clear_cast",
         description=(
-            "Multi-Voice Clarity & Natural Dialogue Glue (-16.5 LUFS / -1.5 dBTP): non-native English "
-            "2.2/4.1kHz articulation EQ, 6.8kHz vocoder notch, treated-booth early-reflection glue, "
-            "tight +/-8.5dB voice leveling, subtle stereo cast panning, and -65 dBFS studio air."
+            "Multi-Voice Clarity & Natural Dialogue Glue (-17.5 LUFS / -1.5 dBTP): non-native English "
+            "2.2/4.1kHz articulation EQ, 6.8kHz vocoder notch, diffuse micro-booth IR glue (zero aecho comb), "
+            "role-aware voice leveling, subtle stereo cast panning, and -65 dBFS post-comp studio air."
         ),
-        target_lufs=-16.5,
+        target_lufs=-17.5,
         true_peak_dbtp=-1.5,
-        target_lra=6.0,
+        target_lra=6.5,
         eq_and_dynamics=(
             "highpass=f=85,"
-            "equalizer=f=270:width_type=q:w=1.5:g=-2.6,"
-            "equalizer=f=500:width_type=q:w=2.0:g=-1.4,"
-            "equalizer=f=2200:width_type=q:w=1.1:g=1.6,"
-            "equalizer=f=4100:width_type=q:w=1.15:g=2.4,"
-            "equalizer=f=6800:width_type=q:w=2.4:g=-2.2,"
-            "highshelf=f=11000:g=1.0,"
+            "equalizer=f=270:width_type=q:w=1.5:g=-2.2,"
+            "equalizer=f=500:width_type=q:w=2.0:g=-1.2,"
+            "equalizer=f=2200:width_type=q:w=1.1:g=1.0,"
+            "equalizer=f=4100:width_type=q:w=1.15:g=1.4,"
+            "equalizer=f=6800:width_type=q:w=2.4:g=-2.0,"
+            "highshelf=f=11000:g=0.7,"
             "deesser=i=0.12:m=0.38:f=0.47:s=o,"
-            "aecho=0.95:0.96:18|31:0.045|0.025,"
-            "acompressor=threshold=-22dB:ratio=1.8:attack=28:release=165:makeup=1.5:knee=8"
+            "acompressor=threshold=-21dB:ratio=1.65:attack=28:release=175:makeup=1.0:knee=8"
         ),
         room_tone_dbfs=-65.0,
         head_pad_sec=0.45,
@@ -171,13 +176,16 @@ MASTERING_PRESETS: Dict[str, MasteringPreset] = {
         spatial_cast_pan=True,
         trim_excess_head_ms=30,
         min_tail_pad_ms=45,
+        booth_reverb_wet=0.026,
+        narrator_max_chunk_gain_db=3.5,
+        dialogue_max_chunk_gain_db=5.0,
     ),
     "audible_warm": MasteringPreset(
         name="audible_warm",
         description=(
             "Warm Human Audiobook (-17.5 LUFS / -1.5 dBTP, natural 1.0x speed): chest warmth (145Hz), "
             "gentle clear diction (2.9kHz), de-AI edge cuts (5.4/7.2kHz), subtle tube/tape harmonic "
-            "warmth, diffuse micro-booth IR (zero metallic comb filter), ±8.5dB leveling & -64 dBFS air."
+            "warmth, diffuse micro-booth IR (zero metallic comb filter), role-aware leveling & -64 dBFS post-comp air."
         ),
         target_lufs=-17.5,
         true_peak_dbtp=-1.5,
@@ -191,7 +199,7 @@ MASTERING_PRESETS: Dict[str, MasteringPreset] = {
             "equalizer=f=7200:width_type=q:w=2.4:g=-1.8,"
             "highshelf=f=11000:g=0.7,"
             "deesser=i=0.10:m=0.35:f=0.47:s=o,"
-            "acompressor=threshold=-23dB:ratio=1.7:attack=30:release=185:makeup=1.5:knee=8"
+            "acompressor=threshold=-21dB:ratio=1.55:attack=32:release=190:makeup=1.0:knee=8"
         ),
         room_tone_dbfs=-64.0,
         head_pad_sec=0.50,
@@ -203,6 +211,8 @@ MASTERING_PRESETS: Dict[str, MasteringPreset] = {
         min_tail_pad_ms=45,
         analog_warmth=0.18,
         booth_reverb_wet=0.032,
+        narrator_max_chunk_gain_db=3.5,
+        dialogue_max_chunk_gain_db=5.0,
     ),
 }
 
@@ -216,15 +226,14 @@ def get_mastering_preset(name: str = "warm") -> MasteringPreset:
     return MASTERING_PRESETS[key]
 
 
-def _read_wav_pcm16_mono(path: Path) -> Tuple[bytes, int]:
-    """Reads any WAV (including FFmpeg 24-bit WAVE_FORMAT_EXTENSIBLE 65534) into mono 16-bit PCM bytes."""
+def _read_wav_float32_mono(path: Path) -> Tuple[np.ndarray, int]:
+    """Reads any WAV (including FFmpeg 24-bit WAVE_FORMAT_EXTENSIBLE 65534) natively into mono float32."""
     try:
         import soundfile as sf
 
         arr, sr = sf.read(str(path), dtype="float32", always_2d=True)
-        mono = arr.mean(axis=1)
-        pcm16 = (np.clip(mono, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
-        return pcm16, int(sr)
+        mono = arr.mean(axis=1).astype(np.float32, copy=False)
+        return mono, int(sr)
     except Exception:
         pass
 
@@ -234,15 +243,12 @@ def _read_wav_pcm16_mono(path: Path) -> Tuple[bytes, int]:
         sw = wf.getsampwidth()
         raw = wf.readframes(wf.getnframes())
 
-    if sw == 2 and ch == 1:
-        return raw, sr
-
     if sw == 2:
         arr = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
     elif sw == 3:
         b = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3)
         pad = np.pad(b, ((0, 0), (1, 0)), mode="constant")
-        arr = (pad.view("<i4").flatten() >> 8).astype(np.float32) / 8388607.0
+        arr = (pad.view("<i4").flatten() >> 8).astype(np.float32) / 8388608.0
     elif sw == 4:
         arr = np.frombuffer(raw, dtype=np.float32)
     else:
@@ -250,8 +256,110 @@ def _read_wav_pcm16_mono(path: Path) -> Tuple[bytes, int]:
 
     if ch > 1:
         arr = arr.reshape(-1, ch).mean(axis=1)
+    return arr.astype(np.float32, copy=False), sr
+
+
+def _read_wav_pcm16_mono(path: Path) -> Tuple[bytes, int]:
+    """Backward-compatible mono int16 PCM reader."""
+    arr, sr = _read_wav_float32_mono(path)
     pcm16 = (np.clip(arr, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
     return pcm16, sr
+
+
+def _float_to_pcm16_bytes(arr: np.ndarray) -> bytes:
+    return (np.clip(arr, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+
+
+def _level_segment_rms_float32(
+    arr: np.ndarray,
+    target_rms_dbfs: float,
+    max_gain_db: float = 4.5,
+) -> np.ndarray:
+    """Float32 bounded active-RMS leveling (zero intermediate int16 quantization)."""
+    if arr.size < 200:
+        return arr
+    active = arr[np.abs(arr) > 10.0 ** (-45.0 / 20.0)]
+    if active.size < 200:
+        return arr
+    cur_rms = float(np.sqrt(np.mean(active ** 2)))
+    if cur_rms < 1e-5:
+        return arr
+    cur_db = 20.0 * math.log10(cur_rms)
+    gain_db = max(-max_gain_db, min(max_gain_db, target_rms_dbfs - cur_db))
+    peak = float(np.max(np.abs(arr)))
+    if peak > 1e-5:
+        headroom_db = -1.0 - (20.0 * math.log10(peak))
+        gain_db = min(gain_db, headroom_db)
+    if abs(gain_db) < 0.25:
+        return arr
+    gain = float(10.0 ** (gain_db / 20.0))
+    return np.clip(arr * gain, -1.0, 1.0).astype(np.float32, copy=False)
+
+
+def _apply_hann_fades_float32(
+    arr: np.ndarray,
+    sample_rate: int,
+    fade_in_ms: float = 12.0,
+    fade_out_ms: float = 18.0,
+) -> np.ndarray:
+    if arr.size < 50:
+        return arr
+    out = arr.astype(np.float32, copy=True)
+    in_len = min(int(sample_rate * (fade_in_ms / 1000.0)), out.size // 2)
+    out_len = min(int(sample_rate * (fade_out_ms / 1000.0)), out.size // 2)
+    if in_len > 0:
+        t_in = np.arange(in_len, dtype=np.float32) / float(in_len)
+        out[:in_len] *= 0.5 * (1.0 - np.cos(np.pi * t_in))
+    if out_len > 0:
+        t_out = np.arange(out_len, dtype=np.float32) / float(out_len)
+        out[-out_len:] *= 0.5 * (1.0 + np.cos(np.pi * t_out))
+    return out
+
+
+def _apply_constant_power_pan_float32(arr: np.ndarray, pan: float) -> np.ndarray:
+    """Converts mono float32 array to (N, 2) stereo float32 using constant-power pan [-1, +1]."""
+    p = max(-1.0, min(1.0, float(pan)))
+    angle = (p + 1.0) * (math.pi / 4.0)
+    scale = math.sqrt(2.0)
+    left = np.clip(arr * (math.cos(angle) * scale), -1.0, 1.0)
+    right = np.clip(arr * (math.sin(angle) * scale), -1.0, 1.0)
+    return np.column_stack((left, right)).astype(np.float32, copy=False)
+
+
+def _generate_room_tone_float32(length: int, room_tone_dbfs: float, seed: int = 42) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    white = rng.standard_normal(length).astype(np.float32)
+    alpha = 0.08
+    try:
+        from scipy.signal import lfilter
+
+        tone = lfilter([alpha], [1.0, -(1.0 - alpha)], white).astype(np.float32)
+    except Exception:
+        tone = white
+    rms = float(np.sqrt(np.mean(tone ** 2))) or 1.0
+    target_rms = 10.0 ** (room_tone_dbfs / 20.0)
+    return (tone * (target_rms / rms)).astype(np.float32, copy=False)
+
+
+def _write_wav_24bit(output_wav: Path, arr: np.ndarray, sample_rate: int, num_channels: int) -> None:
+    """Atomically writes float32 audio (shape N or N×C) as 24-bit PCM WAV (16-bit wave fallback)."""
+    output_wav = Path(output_wav).resolve()
+    output_wav.parent.mkdir(parents=True, exist_ok=True)
+    tmp_wav = output_wav.with_suffix(".wav.tmp")
+    clipped = np.clip(arr, -1.0, 1.0)
+    try:
+        import soundfile as sf
+
+        data_2d = clipped.reshape(-1, num_channels) if num_channels > 1 and clipped.ndim == 1 else clipped
+        sf.write(str(tmp_wav), data_2d, sample_rate, subtype="PCM_24", format="WAV")
+    except Exception:
+        pcm = (clipped * 32767.0).astype("<i2").tobytes()
+        with wave.open(str(tmp_wav), "wb") as wf:
+            wf.setnchannels(num_channels)
+            wf.setsampwidth(2)
+            wf.setframerate(sample_rate)
+            wf.writeframes(pcm)
+    tmp_wav.replace(output_wav)
 
 
 def _level_segment_rms_bounded(
@@ -411,46 +519,57 @@ def stitch_chapter_premaster(
     speakers: Optional[Sequence[str]] = None,
     spatial_cast_pan: bool = False,
     trim_excess_head_ms: Optional[int] = None,
-    min_tail_pad_ms: int = 20,
+    min_tail_pad_ms: int = 45,
     analog_warmth: float = 0.0,
     booth_reverb_wet: float = 0.0,
+    narrator_max_chunk_gain_db: Optional[float] = None,
+    dialogue_max_chunk_gain_db: Optional[float] = None,
+    embed_room_tone: bool = True,
 ) -> Tuple[Path, float]:
     """
-    Stitches raw mono WAV segments into a clean pre-master WAV using:
+    Stitches raw mono WAV segments in full float32 precision into a 24-bit pre-master WAV using:
     - Optional excess leading-silence trimming (>55ms -> 30ms)
-    - Intra-chunk dead-air compaction (>480ms -> 320ms)
-    - Bounded inter-chunk active-RMS leveling (default +/-4.5 dB, up to +/-8.5 dB for multi-cast)
+    - Intra-chunk dead-air compaction (>480ms -> 320ms, -48 dBFS whisper-safe floor)
+    - Role-aware bounded inter-chunk active-RMS leveling (preserves natural whisper/shout LRA)
     - Turn-aware minimum pause floor across speaker transitions
-    - Consonant-safe tail protection + Hann micro-fades (12ms in / tail-aware out)
+    - Consonant-safe tail protection (>=45ms) + Hann micro-fades (12ms in / 18ms out)
     - Optional subtle mono-compatible stereo speaker panning (when >1 speaker)
-    - Optional shaped comfort room tone floor (-65 dBFS studio air)
+    - Optional analog warmth + diffuse micro-booth IR
+    - Optional shaped comfort room tone floor (set embed_room_tone=False to inject post-compression)
     """
     if not segment_paths:
         raise ValueError("Cannot stitch empty segment list.")
 
-    raw_items: List[Tuple[bytes, int]] = []
+    raw_items: List[Tuple[np.ndarray, int]] = []
     target_sr: Optional[int] = None
     active_rms_dbs: List[float] = []
 
     for seg_path in segment_paths:
-        pcm, sr = _read_wav_pcm16_mono(Path(seg_path))
+        arr, sr = _read_wav_float32_mono(Path(seg_path))
         if target_sr is None:
             target_sr = sr
         elif sr != target_sr:
             raise ValueError(
                 f"Sample rate mismatch in {seg_path}: expected {target_sr} Hz, got {sr} Hz."
             )
+        pcm_probe = _float_to_pcm16_bytes(arr)
         if trim_excess_head_ms is not None:
-            pcm = _trim_excess_head_silence(pcm, sample_rate=sr, keep_head_ms=trim_excess_head_ms)
+            head_ms = NetSilenceProcessor.measure_head_margin_ms(pcm_probe, sample_rate=sr)
+            if head_ms > 55:
+                trim_samples = int(sr * ((head_ms - trim_excess_head_ms) / 1000.0))
+                if 0 < trim_samples < arr.size - 200:
+                    arr = arr[trim_samples:]
+                    pcm_probe = _float_to_pcm16_bytes(arr)
         if compact_internal_silences:
-            pcm = NetSilenceProcessor.compress_intra_chunk_silences(
-                pcm, sample_rate=sr, max_silence_ms=480, target_silence_ms=320
+            compacted = NetSilenceProcessor.compress_intra_chunk_silences(
+                pcm_probe, sample_rate=sr, max_silence_ms=480, target_silence_ms=320, silence_threshold_db=-48.0
             )
-        arr = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
+            if len(compacted) != len(pcm_probe):
+                arr = np.frombuffer(compacted, dtype="<i2").astype(np.float32) / 32768.0
         active = arr[np.abs(arr) > 10.0 ** (-45.0 / 20.0)]
         if active.size >= 200:
             active_rms_dbs.append(20.0 * math.log10(max(float(np.sqrt(np.mean(active ** 2))), 1e-5)))
-        raw_items.append((pcm, sr))
+        raw_items.append((arr, sr))
 
     target_chunk_rms_db: Optional[float] = (
         float(np.median(active_rms_dbs))
@@ -461,20 +580,34 @@ def stitch_chapter_premaster(
     pan_map = _build_cast_pan_map(speakers) if (spatial_cast_pan and speakers) else {}
     use_stereo = len(pan_map) > 1
     num_channels = 2 if use_stereo else 1
-    bytes_per_frame = 2 * num_channels
 
-    chunks: List[bytes] = []
+    blocks: List[np.ndarray] = []
     prev_tail_ms = 0.0
 
-    for idx, (pcm, sr) in enumerate(raw_items):
-        if target_chunk_rms_db is not None:
-            pcm = _level_segment_rms_bounded(pcm, target_rms_dbfs=target_chunk_rms_db, max_gain_db=max_chunk_gain_db)
+    def _zeros(num_samples: int) -> np.ndarray:
+        return np.zeros((num_samples, 2), dtype=np.float32) if use_stereo else np.zeros(num_samples, dtype=np.float32)
 
-        head_ms = NetSilenceProcessor.measure_head_margin_ms(pcm, sample_rate=sr)
-        tail_ms = NetSilenceProcessor.measure_tail_decay_ms(pcm, sample_rate=sr)
+    for idx, (arr, sr) in enumerate(raw_items):
+        cur_spk_raw = (speakers[idx] or "narrator").strip().lower() if speakers and idx < len(speakers) else "narrator"
+        is_narr = cur_spk_raw in ("narrator", "narration", "")
+        if target_chunk_rms_db is not None:
+            eff_max_gain = (
+                narrator_max_chunk_gain_db
+                if (is_narr and narrator_max_chunk_gain_db is not None)
+                else (
+                    dialogue_max_chunk_gain_db
+                    if (not is_narr and dialogue_max_chunk_gain_db is not None)
+                    else max_chunk_gain_db
+                )
+            )
+            arr = _level_segment_rms_float32(arr, target_rms_dbfs=target_chunk_rms_db, max_gain_db=eff_max_gain)
+
+        pcm_probe = _float_to_pcm16_bytes(arr)
+        head_ms = NetSilenceProcessor.measure_head_margin_ms(pcm_probe, sample_rate=sr)
+        tail_ms = NetSilenceProcessor.measure_tail_decay_ms(pcm_probe, sample_rate=sr)
         if idx == 0:
             if head_pad_sec > 0:
-                chunks.append(bytes(int(sr * head_pad_sec) * bytes_per_frame))
+                blocks.append(_zeros(int(sr * head_pad_sec)))
         else:
             desired_pause_ms = (
                 int(pauses_after_ms[idx - 1])
@@ -484,9 +617,8 @@ def stitch_chapter_premaster(
             # Turn-aware conversational pause floors prevent speaker-switch collisions.
             if speakers and idx < len(speakers):
                 prev_spk = (speakers[idx - 1] or "narrator").strip().lower()
-                cur_spk = (speakers[idx] or "narrator").strip().lower()
-                if prev_spk != cur_spk:
-                    if prev_spk in ("narrator", "narration") or cur_spk in ("narrator", "narration"):
+                if prev_spk != cur_spk_raw:
+                    if prev_spk in ("narrator", "narration") or cur_spk_raw in ("narrator", "narration"):
                         desired_pause_ms = max(desired_pause_ms, 260)
                     else:
                         desired_pause_ms = max(desired_pause_ms, 400)
@@ -496,70 +628,48 @@ def stitch_chapter_premaster(
                 head_margin_ms=head_ms,
                 min_injected_ms=130,
             )
-            chunks.append(bytes(int(sr * (net_ms / 1000.0)) * bytes_per_frame))
+            blocks.append(_zeros(int(sr * (net_ms / 1000.0))))
 
-        # Protect crisp final consonants when a TTS chunk ends tightly.
+        # Protect crisp final consonants when a TTS chunk ends tightly so 18ms fade-out never clips decay.
         if tail_ms < min_tail_pad_ms:
-            pad_ms = max(25, min_tail_pad_ms)
-            pcm = pcm + bytes(int(sr * (pad_ms / 1000.0)) * 2)
+            pad_ms = max(45, min_tail_pad_ms)
+            arr = np.concatenate((arr, np.zeros(int(sr * (pad_ms / 1000.0)), dtype=np.float32)))
             tail_ms += pad_ms
 
-        faded = HannFadeProcessor.apply_hann_micro_fades(pcm, sample_rate=sr, apply_tpdf_dither=True)
+        faded = _apply_hann_fades_float32(arr, sample_rate=sr)
         if use_stereo:
-            cur_key = (speakers[idx] or "narrator").strip().lower() if speakers and idx < len(speakers) else "narrator"
-            faded = _apply_constant_power_pan(faded, pan_map.get(cur_key, 0.0))
-        chunks.append(faded)
+            faded = _apply_constant_power_pan_float32(faded, pan_map.get(cur_spk_raw, 0.0))
+        blocks.append(faded)
         prev_tail_ms = tail_ms
 
     assert target_sr is not None
     if tail_pad_sec > 0:
-        chunks.append(bytes(int(target_sr * tail_pad_sec) * bytes_per_frame))
+        blocks.append(_zeros(int(target_sr * tail_pad_sec)))
 
-    full_pcm = b"".join(chunks)
+    full_arr = np.concatenate(blocks, axis=0) if blocks else _zeros(0)
 
-    # Optional analog tube/tape warmth + diffuse micro-booth IR (before room tone bed).
+    # Optional analog tube/tape warmth + diffuse micro-booth IR in float32.
     if analog_warmth > 0.0 or booth_reverb_wet > 0.0:
-        arr = np.frombuffer(full_pcm, dtype="<i2").astype(np.float32) / 32768.0
+        flat = full_arr.reshape(-1)
         if analog_warmth > 0.0:
-            arr = _apply_analog_warmth(arr, mix=analog_warmth)
+            flat = _apply_analog_warmth(flat, mix=analog_warmth)
         if booth_reverb_wet > 0.0:
             try:
-                arr = _apply_diffuse_booth_ir(arr, sample_rate=target_sr, num_channels=num_channels, wet=booth_reverb_wet)
+                flat = _apply_diffuse_booth_ir(flat, sample_rate=target_sr, num_channels=num_channels, wet=booth_reverb_wet)
             except Exception as e:
                 logger.warning(f"[!] Diffuse booth IR skipped: {e}")
-        full_pcm = (np.clip(arr, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+        full_arr = flat.reshape(full_arr.shape)
 
-    # Optionally layer subtle brown-tinted comfort room tone under speech & pauses.
-    if room_tone_dbfs is not None:
-        arr = np.frombuffer(full_pcm, dtype="<i2").astype(np.float32) / 32768.0
-        rng = np.random.default_rng(42)
-        white = rng.standard_normal(len(arr)).astype(np.float32)
-        # Gentle one-pole lowpass for warm analog room tone instead of harsh hiss.
-        alpha = 0.08
-        try:
-            from scipy.signal import lfilter
+    # Optional pre-master comfort room tone (disabled when cmd_master injects post-compression).
+    if embed_room_tone and room_tone_dbfs is not None:
+        flat = full_arr.reshape(-1)
+        tone = _generate_room_tone_float32(flat.size, room_tone_dbfs=room_tone_dbfs)
+        full_arr = np.clip(flat + tone, -1.0, 1.0).reshape(full_arr.shape)
 
-            tone = lfilter([alpha], [1.0, -(1.0 - alpha)], white).astype(np.float32)
-        except Exception:
-            tone = white
-        rms = float(np.sqrt(np.mean(tone ** 2))) or 1.0
-        target_rms = 10.0 ** (room_tone_dbfs / 20.0)
-        tone = tone * (target_rms / rms)
-        mixed = np.clip(arr + tone, -1.0, 1.0)
-        full_pcm = (mixed * 32767.0).astype("<i2").tobytes()
-
-    output_wav = Path(output_wav).resolve()
-    output_wav.parent.mkdir(parents=True, exist_ok=True)
-    tmp_wav = output_wav.with_suffix(".wav.tmp")
-    with wave.open(str(tmp_wav), "wb") as wf:
-        wf.setnchannels(num_channels)
-        wf.setsampwidth(2)
-        wf.setframerate(target_sr)
-        wf.writeframes(full_pcm)
-    tmp_wav.replace(output_wav)
-
-    dur_sec = (len(full_pcm) / float(bytes_per_frame)) / float(target_sr)
-    return output_wav, round(dur_sec, 3)
+    _write_wav_24bit(output_wav, full_arr, sample_rate=target_sr, num_channels=num_channels)
+    num_frames = int(full_arr.shape[0])
+    dur_sec = num_frames / float(target_sr)
+    return Path(output_wav).resolve(), round(dur_sec, 3)
 
 
 def _extract_loudnorm_json(stderr_text: str) -> Dict[str, Any]:
@@ -573,23 +683,40 @@ def _extract_loudnorm_json(stderr_text: str) -> Dict[str, Any]:
 
 
 def measure_loudness_ebur128(audio_file: Path, ffmpeg_bin: Optional[str] = None) -> Dict[str, Optional[float]]:
-    """Measures integrated LUFS, True Peak dBTP, and LRA using FFmpeg loudnorm."""
+    """Measures integrated LUFS, True Peak dBTP, and LRA using FFmpeg ebur128."""
     ffmpeg = ffmpeg_bin or get_ffmpeg()
     cmd = [
         ffmpeg, "-y",
         "-i", str(audio_file),
-        "-af", "loudnorm=I=-19.0:TP=-1.5:LRA=7.0:print_format=json",
+        "-af", "ebur128=peak=true",
         "-f", "null", "-",
     ]
     proc = subprocess.run(cmd, capture_output=True, text=True, errors="ignore", timeout=DEFAULT_FFMPEG_TIMEOUT)
-    stats = _extract_loudnorm_json(proc.stderr)
-    if not stats:
-        return {"integrated_lufs": None, "true_peak_dbtp": None, "lra": None}
-    return {
-        "integrated_lufs": float(stats["input_i"]),
-        "true_peak_dbtp": float(stats["input_tp"]),
-        "lra": float(stats["input_lra"]),
-    }
+    err = proc.stderr or ""
+    i_m = re.search(r"Integrated loudness:\s+I:\s+([-\d.]+)\s+LUFS", err)
+    lra_m = re.search(r"Loudness range:\s+LRA:\s+([-\d.]+)\s+LU", err)
+    tp_m = re.search(r"True peak:\s+Peak:\s+([-\d.]+)\s+dBFS", err)
+    if i_m:
+        return {
+            "integrated_lufs": float(i_m.group(1)),
+            "true_peak_dbtp": float(tp_m.group(1)) if tp_m else None,
+            "lra": float(lra_m.group(1)) if lra_m else None,
+        }
+    return {"integrated_lufs": None, "true_peak_dbtp": None, "lra": None}
+
+
+def _apply_post_master_room_tone(wav_path: Path, room_tone_dbfs: float) -> None:
+    """Mixes warm studio air AFTER compression/loudnorm so the noise floor never gets pumped up."""
+    try:
+        import soundfile as sf
+
+        arr, sr = sf.read(str(wav_path), dtype="float32", always_2d=True)
+        flat = arr.reshape(-1)
+        tone = _generate_room_tone_float32(flat.size, room_tone_dbfs=room_tone_dbfs)
+        mixed = np.clip(flat + tone, -1.0, 1.0).reshape(arr.shape)
+        _write_wav_24bit(wav_path, mixed, sample_rate=int(sr), num_channels=int(arr.shape[1]))
+    except Exception as e:
+        logger.warning(f"[!] Post-master room tone skipped on {wav_path.name}: {e}")
 
 
 def master_wav_with_preset(
@@ -599,16 +726,19 @@ def master_wav_with_preset(
     target_lufs: Optional[float] = None,
     true_peak_dbtp: Optional[float] = None,
     tempo: Optional[float] = None,
+    room_tone_dbfs: Optional[float] = None,
     ffmpeg_bin: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Applies a two-pass linear EBU R128 mastering chain using FFmpeg.
-    Writes 48 kHz 24-bit stereo PCM WAV to output_wav and returns measured telemetry.
+    Applies a true two-pass linear EBU R128 mastering chain using FFmpeg.
+    If post-EQ peaks would force FFmpeg loudnorm to abort linear=true, automatically
+    catches isolated hot peaks with a transparent pre-limiter and re-measures Pass 1.
+    Writes 48 kHz 24-bit stereo PCM WAV and optionally layers room tone strictly post-dynamics.
     """
     preset = get_mastering_preset(preset_name)
     eff_lufs = float(target_lufs) if target_lufs is not None else preset.target_lufs
     eff_tp = float(true_peak_dbtp) if true_peak_dbtp is not None else preset.true_peak_dbtp
-    eff_limit_db = min(preset.limiter_ceiling_db, eff_tp - 0.1)
+    eff_limit_db = min(preset.limiter_ceiling_db, eff_tp - 0.5)
     eff_tempo = float(tempo) if tempo is not None else 1.0
     if not (0.75 <= eff_tempo <= 1.25):
         raise ValueError(f"tempo must be within [0.75, 1.25], got {eff_tempo}")
@@ -622,17 +752,36 @@ def master_wav_with_preset(
         raise FileNotFoundError(f"Input WAV not found: {in_path}")
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # Pass 1: Measure post-EQ/compression loudness for exact linear loudnorm gain.
-    pass1_af = (
-        f"{chain},"
-        f"loudnorm=I={eff_lufs:.1f}:TP={eff_tp:.1f}:LRA={preset.target_lra:.1f}:print_format=json"
-    )
-    cmd1 = [ffmpeg, "-y", "-i", str(in_path), "-af", pass1_af, "-f", "null", "-"]
+    def _run_pass1(af_chain: str) -> Dict[str, Any]:
+        pass1_af = (
+            f"{af_chain},"
+            f"loudnorm=I={eff_lufs:.1f}:TP={eff_tp:.1f}:LRA={preset.target_lra:.1f}:print_format=json"
+        )
+        cmd = [ffmpeg, "-y", "-i", str(in_path), "-af", pass1_af, "-f", "null", "-"]
+        proc = subprocess.run(cmd, capture_output=True, text=True, errors="ignore", timeout=DEFAULT_FFMPEG_TIMEOUT)
+        if proc.returncode != 0:
+            raise RuntimeError(f"FFmpeg mastering pass 1 failed on {in_path.name}: {proc.stderr[-400:]}")
+        return _extract_loudnorm_json(proc.stderr)
+
     logger.info(f"[*] Mastering Pass 1 ({preset.name}, target {eff_lufs:.1f} LUFS / {eff_tp:.1f} dBTP, tempo={eff_tempo:.2f}x)...")
-    proc1 = subprocess.run(cmd1, capture_output=True, text=True, errors="ignore", timeout=DEFAULT_FFMPEG_TIMEOUT)
-    if proc1.returncode != 0:
-        raise RuntimeError(f"FFmpeg mastering pass 1 failed on {in_path.name}: {proc1.stderr[-400:]}")
-    stats = _extract_loudnorm_json(proc1.stderr)
+    stats = _run_pass1(chain)
+    active_chain = chain
+
+    # Ensure FFmpeg can stay in linear=true mode without silently dropping to dynamic AGC.
+    if stats and float(stats.get("input_i", -99.0)) > -65.0:
+        needed_gain = eff_lufs - float(stats["input_i"])
+        projected_tp = float(stats["input_tp"]) + needed_gain
+        if projected_tp > eff_tp:
+            pre_limit_db = max(-8.0, eff_tp - needed_gain - 0.35)
+            active_chain = (
+                f"{chain},"
+                f"alimiter=limit={pre_limit_db:.2f}dB:attack=5:release=60:asc=0:level=0"
+            )
+            logger.info(
+                f"[*] Pre-loudnorm headroom guard ({pre_limit_db:.2f} dB) so linear=true stays active "
+                f"(projected TP was {projected_tp:+.2f} dBTP > {eff_tp:.1f} dBTP)."
+            )
+            stats = _run_pass1(active_chain)
 
     # Pass 2: Apply exact linear loudnorm + true-peak safety limiter.
     if stats and float(stats.get("input_i", -99.0)) > -65.0:
@@ -640,14 +789,15 @@ def master_wav_with_preset(
             f"loudnorm=I={eff_lufs:.1f}:TP={eff_tp:.1f}:LRA={preset.target_lra:.1f}:"
             f"measured_I={stats['input_i']}:measured_TP={stats['input_tp']}:"
             f"measured_LRA={stats['input_lra']}:measured_thresh={stats['input_thresh']}:"
-            f"offset={stats['target_offset']}:linear=true"
+            f"offset={stats['target_offset']}:linear=true:print_format=json"
         )
     else:
-        ln_filter = f"loudnorm=I={eff_lufs:.1f}:TP={eff_tp:.1f}:LRA={preset.target_lra:.1f}"
+        ln_filter = f"loudnorm=I={eff_lufs:.1f}:TP={eff_tp:.1f}:LRA={preset.target_lra:.1f}:print_format=json"
 
     pass2_af = (
-        f"{chain},"
+        f"{active_chain},"
         f"{ln_filter},"
+        f"aresample=osr=48000:filter_type=kaiser,"
         f"alimiter=limit={eff_limit_db:.1f}dB:attack=5:release=50:asc=0:level=0"
     )
     cmd2 = [
@@ -664,14 +814,29 @@ def master_wav_with_preset(
     if proc2.returncode != 0:
         raise RuntimeError(f"FFmpeg mastering pass 2 failed on {in_path.name}: {proc2.stderr[-400:]}")
 
+    pass2_stats = _extract_loudnorm_json(proc2.stderr)
+    norm_type = str(pass2_stats.get("normalization_type", "unknown"))
+    if norm_type != "linear":
+        logger.warning(
+            f"[!] Loudnorm ran in '{norm_type}' mode instead of 'linear' on {out_path.name}."
+        )
+    else:
+        logger.info(f"[+] Loudnorm confirmed: normalization_type=linear on {out_path.name}.")
+
+    if room_tone_dbfs is not None:
+        _apply_post_master_room_tone(out_path, room_tone_dbfs=room_tone_dbfs)
+
     measured = measure_loudness_ebur128(out_path, ffmpeg_bin=ffmpeg)
     return {
         "preset": preset.name,
         "target_lufs": eff_lufs,
         "target_true_peak_dbtp": eff_tp,
+        "normalization_type": norm_type,
         "input_lufs": float(stats["input_i"]) if stats.get("input_i") is not None else None,
         "output_lufs": measured["integrated_lufs"],
         "output_true_peak_dbtp": measured["true_peak_dbtp"],
         "output_lra": measured["lra"],
+        "integrated_lufs": measured["integrated_lufs"],
+        "true_peak_dbtp": measured["true_peak_dbtp"],
         "output_wav": str(out_path),
     }

@@ -13,6 +13,9 @@ description: >-
 
 This skill governs autonomous, studio-grade audiobook production on the high-performance PC workstation. It converts full-length novels (50,000–100,000+ words) into multi-cast, studio-mastered M4B audiobooks with zero manual editing.
 
+> [!WARNING]
+> **Legacy Reference (Gemini v5.0 baseline)**: The active pipeline is **Qwen3-TTS First** (Room 2 Hindi translation is **ON HOLD**). Default CLI is `audiobook-cli auto <file> --backend qwen3 --voice ryan --preset audible_warm` (no `--hindi` for Qwen3). See `AGENTS.md` for current architecture.
+
 > [!IMPORTANT]
 > **Pure Vocals-Only Architectural Mandate**:
 > On this branch, background music (BGM), sound effects (SFX), Archive.org sound bank harvesting, and 5-track multitrack mixdowns are **permanently decoupled and archived** in `archive/cinematic_audio/`.

@@ -11,6 +11,7 @@ Implements M4BBookPackager to enforce:
 """
 
 from __future__ import annotations
+from datetime import datetime
 import json
 import os
 import re
@@ -87,6 +88,7 @@ def generate_monotonic_ffmetadata(
     """
     t = escape_ffmetadata_value(metadata.get("title", "Audiobook"))
     a = escape_ffmetadata_value(metadata.get("author", "Unknown Author"))
+    year = escape_ffmetadata_value(metadata.get("year") or metadata.get("date") or str(datetime.now().year))
     lines = [
         ";FFMETADATA1",
         f"title={t}",
@@ -94,7 +96,7 @@ def generate_monotonic_ffmetadata(
         f"album_artist={a}",
         f"album={t}",
         "genre=Audiobook",
-        "date=2026",
+        f"date={year}",
         "",
     ]
 
@@ -161,14 +163,26 @@ class M4BBookPackager:
         title = meta_dict.get("title", proj_dir.name.replace("_", " ").title())
         author = meta_dict.get("author", "Unknown Author")
 
-        # 2. Resolve Cover Image
+        # 2. Resolve Cover Image (prefer JPG/PNG; convert WEBP cleanly to temp JPEG)
         cov_path = Path(cover_image).resolve() if cover_image else None
+        temp_cover_jpg: Optional[Path] = None
         if not cov_path or not cov_path.exists():
             for ext in ("cover.jpg", "cover.jpeg", "cover.png", "cover.webp"):
                 cand = proj_dir / ext
                 if cand.exists():
                     cov_path = cand
                     break
+        if cov_path and cov_path.exists() and cov_path.suffix.lower() == ".webp":
+            try:
+                from PIL import Image
+
+                temp_cover_jpg = output_dir / f".tmp_cover_{uuid.uuid4().hex[:6]}.jpg"
+                with Image.open(cov_path) as img:
+                    img.convert("RGB").save(temp_cover_jpg, format="JPEG", quality=95)
+                cov_path = temp_cover_jpg
+            except Exception as e:
+                logger.warning(f"Could not convert WebP cover {cov_path.name} to JPEG: {e}")
+                cov_path = None
 
         if not output_filename:
             safe_name = "".join(c for c in title if c.isalnum() or c in (" ", "_", "-")).strip().replace(" ", "_")
@@ -234,6 +248,26 @@ class M4BBookPackager:
             else:
                 ready_chapters.append(cf)
 
+        # 4.5. Optional Gate 6 Pre-Flight Verification
+        if enforce_gate6:
+            from audiobook_factory.gate_auditor import (
+                GateAuditError,
+                audit_gate6a_voice_continuity,
+                audit_gate6b_loudness_continuity,
+                audit_gate6c_toc_integrity,
+                audit_gate6d_packaging_specs,
+            )
+
+            r_6a = audit_gate6a_voice_continuity(proj_dir)
+            r_6b = audit_gate6b_loudness_continuity(ready_chapters, target_lufs=None)
+            r_6c = audit_gate6c_toc_integrity(ready_chapters)
+            r_6d = audit_gate6d_packaging_specs(cover_image=cov_path)
+            if not all([r_6a.passed, r_6b.passed, r_6c.passed, r_6d.passed]):
+                all_errs = r_6a.errors + r_6b.errors + r_6c.errors + r_6d.errors
+                if temp_cover_jpg and temp_cover_jpg.exists():
+                    temp_cover_jpg.unlink(missing_ok=True)
+                raise GateAuditError(f"Gate 6 Pre-Flight Audit Failed: {'; '.join(all_errs)}")
+
         # 5. Build Monotonic Chapter Markers & Concat Demuxer
         chapter_durations: List[Dict[str, Any]] = []
         concat_list = output_dir / "m4b_concat.txt"
@@ -288,7 +322,7 @@ class M4BBookPackager:
             pack_cmd.extend(["-map", "0:a", "-map_metadata", "1", "-map_chapters", "1"])
             pack_cmd.extend(["-c:a", "copy"])
 
-        pack_cmd.extend(["-movflags", "+faststart", str(tmp_m4b)])
+        pack_cmd.extend(["-brand", "M4B ", "-movflags", "+faststart", str(tmp_m4b)])
 
         logger.info(f"[*] M4BBookPackager: Losslessly assembling container -> {final_m4b.name} (-c:a copy)...")
         temp_concat = output_dir / f"temp_concat_{uuid.uuid4().hex[:6]}.m4a"
@@ -322,7 +356,7 @@ class M4BBookPackager:
                     fb_cmd.extend(["-i", str(cov_path), "-map", "0:a", "-map", "2:v", "-map_metadata", "1", "-map_chapters", "1", "-c:a", "copy", "-c:v", "mjpeg", "-disposition:v", "attached_pic"])
                 else:
                     fb_cmd.extend(["-map", "0:a", "-map_metadata", "1", "-map_chapters", "1", "-c:a", "copy"])
-                fb_cmd.extend(["-movflags", "+faststart", str(tmp_m4b)])
+                fb_cmd.extend(["-brand", "M4B ", "-movflags", "+faststart", str(tmp_m4b)])
                 subprocess.run(fb_cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=DEFAULT_FFMPEG_TIMEOUT)
                 
             _atomic_replace(tmp_m4b, final_m4b)
@@ -335,6 +369,29 @@ class M4BBookPackager:
                 concat_list.unlink(missing_ok=True)
             if meta_txt.exists():
                 meta_txt.unlink(missing_ok=True)
+            if temp_cover_jpg and temp_cover_jpg.exists():
+                temp_cover_jpg.unlink(missing_ok=True)
+
+        # Post-package ffprobe verification (chapter markers & AAC stream present).
+        try:
+            probe_cmd = [
+                get_ffprobe(), "-v", "error",
+                "-show_entries", "stream=codec_name:chapters=id",
+                "-of", "json", str(final_m4b),
+            ]
+            pr = subprocess.run(probe_cmd, capture_output=True, text=True, timeout=60.0)
+            if pr.returncode == 0 and pr.stdout:
+                pdata = json.loads(pr.stdout)
+                ch_count = len(pdata.get("chapters", []))
+                has_aac = any(s.get("codec_name") == "aac" for s in pdata.get("streams", []))
+                if not has_aac:
+                    logger.warning(f"[!] Packaged M4B missing AAC audio stream: {final_m4b.name}")
+                if ch_count < len(ready_chapters):
+                    logger.warning(
+                        f"[!] Packaged M4B chapter count ({ch_count}) < expected ({len(ready_chapters)}): {final_m4b.name}"
+                    )
+        except Exception as e:
+            logger.debug(f"Post-package ffprobe check notice: {e}")
 
         size_mb = round(final_m4b.stat().st_size / (1024 * 1024), 2)
         logger.info(f"[+] Final Audiobook M4B Certified ({size_mb} MB) -> {final_m4b}")

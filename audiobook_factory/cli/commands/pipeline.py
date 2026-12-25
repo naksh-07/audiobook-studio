@@ -116,10 +116,12 @@ def cmd_script(args):
         raise FileNotFoundError(f"Project directory not found: {project_dir}")
 
     chapters = _parse_chapters_arg(args)
-    if getattr(args, "flow", True):
+    if getattr(args, "flow", True) and not getattr(args, "no_flow", False):
         os.environ["AUDIBLE_FLOW_MODE"] = "true"
         os.environ["AUDIBLE_CLEAN_DSP"] = "true"
         os.environ["AUDIBLE_ROOM_TONE"] = "true"
+    elif getattr(args, "no_flow", False):
+        os.environ["AUDIBLE_FLOW_MODE"] = "false"
 
     adapter_mode = getattr(args, "adapter", "audiobook")
     if adapter_mode == "podcast":
@@ -176,6 +178,13 @@ def cmd_script(args):
         ch_num = _parse_chapter_num(src_file)
         out_file = scripts_dir / f"chapter_{ch_num:03d}_script.json"
         if out_file.exists() and not overwrite:
+            try:
+                existing = json.loads(out_file.read_text(encoding="utf-8"))
+                has_dia = any(s.get("type") == "dialogue" for s in existing) if isinstance(existing, list) else False
+                if (raw_mode == "solo" and has_dia) or (raw_mode == "dialogue" and not has_dia):
+                    print(f"  [!] Warning: {out_file.name} appears to use a different mode than '--mode {raw_mode}'. Use --overwrite to regenerate.")
+            except Exception:
+                pass
             print(f"  [=] Skipping existing {out_file.name} (use --overwrite to regenerate)")
             continue
         text = src_file.read_text(encoding="utf-8")
@@ -289,6 +298,7 @@ def cmd_synthesize(args):
                     batch_size=batch_size,
                     resume=resume,
                     overwrite=overwrite,
+                    voice_map_path=project_dir / "qwen_voice_map.json",
                 )
                 print(
                     f"  [+] Chapter {ch_num}: {manifest['synthesized_now']} rendered, "
@@ -391,6 +401,7 @@ def cmd_master(args):
         segments: List[Path] = []
         pauses: Optional[List[int]] = None
         speakers: Optional[List[str]] = None
+        manifest_ok = False
         if manifest_file.exists():
             try:
                 m_data = json.loads(manifest_file.read_text(encoding="utf-8"))
@@ -400,7 +411,14 @@ def cmd_master(args):
                     segments = cand_paths
                     pauses = [int(s.get("pause_after_ms", 420)) for s in m_segs]
                     speakers = [str(s.get("speaker") or "Narrator") for s in m_segs]
-            except Exception:
+                    manifest_ok = True
+                else:
+                    print(
+                        f"  [!] Warning: {manifest_file.name} references {len(m_segs)} segment(s) "
+                        f"but only {len(cand_paths)} exist on disk. Using safe default pauses (no script misalignment)."
+                    )
+            except Exception as e:
+                print(f"  [!] Warning: Could not parse {manifest_file.name} ({e}); falling back to WAV scan.")
                 segments = []
                 pauses = None
                 speakers = None
@@ -421,10 +439,17 @@ def cmd_master(args):
                         seg_dict[s_idx] = p
             segments = [seg_dict[k] for k in sorted(seg_dict)] if seg_dict else raw_segments
 
-        if pauses is None and sf and sf.exists():
+        if pauses is None and not manifest_ok and sf and sf.exists():
             try:
                 script_data = json.loads(sf.read_text(encoding="utf-8"))
-                pauses = [int(s.get("pause_after_ms", 420)) for s in script_data]
+                if len(script_data) == len(segments):
+                    pauses = [int(s.get("pause_after_ms", 420)) for s in script_data]
+                    speakers = [str(s.get("speaker") or "Narrator") for s in script_data]
+                else:
+                    print(
+                        f"  [!] Warning: Script has {len(script_data)} segments vs {len(segments)} WAVs; "
+                        f"using uniform 420ms pauses instead of misaligned script pauses."
+                    )
             except Exception:
                 pauses = None
 
@@ -442,12 +467,15 @@ def cmd_master(args):
             room_tone_dbfs=preset.room_tone_dbfs,
             compact_internal_silences=True,
             max_chunk_gain_db=preset.max_chunk_gain_db,
+            narrator_max_chunk_gain_db=preset.narrator_max_chunk_gain_db,
+            dialogue_max_chunk_gain_db=preset.dialogue_max_chunk_gain_db,
             speakers=speakers,
             spatial_cast_pan=preset.spatial_cast_pan,
             trim_excess_head_ms=preset.trim_excess_head_ms,
             min_tail_pad_ms=preset.min_tail_pad_ms,
             analog_warmth=preset.analog_warmth,
             booth_reverb_wet=preset.booth_reverb_wet,
+            embed_room_tone=False,
         )
         stats = master_wav_with_preset(
             input_wav=premaster_wav,
@@ -456,6 +484,7 @@ def cmd_master(args):
             target_lufs=target_lufs,
             true_peak_dbtp=true_peak,
             tempo=tempo,
+            room_tone_dbfs=preset.room_tone_dbfs,
         )
         encoder.encode_chapter_m4a(
             input_wav=master_wav,
@@ -485,10 +514,12 @@ def cmd_master(args):
 
 def cmd_produce(args):
     """Single-command chapter or full-book production (Vocals-Only Audible Standard)."""
-    if getattr(args, "flow", True):
+    if getattr(args, "flow", True) and not getattr(args, "no_flow", False):
         os.environ["AUDIBLE_FLOW_MODE"] = "true"
         os.environ["AUDIBLE_CLEAN_DSP"] = "true"
         os.environ["AUDIBLE_ROOM_TONE"] = "true"
+    elif getattr(args, "no_flow", False):
+        os.environ["AUDIBLE_FLOW_MODE"] = "false"
     if getattr(args, "clean_dsp", False):
         os.environ["AUDIBLE_CLEAN_DSP"] = "true"
 
@@ -534,17 +565,91 @@ def cmd_produce(args):
 
 
 def cmd_auto(args):
-    """End-to-end 1-command autonomous run using PipelineOrchestrator."""
+    """End-to-end 1-command autonomous pipeline (Qwen3-TTS default; Gemini optional)."""
     input_file = Path(args.file)
     cover = Path(args.cover) if args.cover else None
     workers = getattr(args, "workers", 3)
     force_gate = getattr(args, "force_gate", False)
     chapters = _parse_chapters_arg(args)
 
-    if getattr(args, "flow", True):
+    if getattr(args, "flow", True) and not getattr(args, "no_flow", False):
         os.environ["AUDIBLE_FLOW_MODE"] = "true"
         os.environ["AUDIBLE_CLEAN_DSP"] = "true"
         os.environ["AUDIBLE_ROOM_TONE"] = "true"
+    elif getattr(args, "no_flow", False):
+        os.environ["AUDIBLE_FLOW_MODE"] = "false"
+
+    backend = (getattr(args, "backend", "qwen3") or "qwen3").lower()
+    if backend in ("qwen3", "qwen3-tts", "qwen"):
+        if getattr(args, "hindi", False):
+            raise ValueError(
+                "Room 2 Hindi translation is ON HOLD for Qwen3-TTS (Hindi unsupported). "
+                "Omit --hindi for English Qwen3-TTS, or pass --backend gemini_tts --hindi."
+            )
+        from types import SimpleNamespace
+        from audiobook_factory.packaging import package_project
+
+        meta = process_book_file(input_file, get_projects_dir(), force_gate=force_gate)
+        project_dir = get_projects_dir() / meta["book_id"]
+
+        raw_mode = getattr(args, "mode", None) or "solo"
+        if getattr(args, "dramatized", False) or getattr(args, "cast_mode", "solo") == "ensemble":
+            raw_mode = "dialogue"
+
+        script_args = SimpleNamespace(
+            book=str(project_dir),
+            mode=raw_mode,
+            max_words=int(getattr(args, "max_words", 90) or 90),
+            hindi=False,
+            dramatized=(raw_mode == "dialogue"),
+            adapter="audiobook",
+            flow=getattr(args, "flow", True),
+            no_flow=getattr(args, "no_flow", False),
+            cast_mode="solo" if raw_mode == "solo" else "ensemble",
+            chapter=getattr(args, "chapter", None),
+            chapters=getattr(args, "chapters", None),
+            overwrite=bool(getattr(args, "overwrite", False)),
+            model=None,
+        )
+        cmd_script(script_args)
+
+        synth_args = SimpleNamespace(
+            book=str(project_dir),
+            chapter=getattr(args, "chapter", None),
+            chapters=getattr(args, "chapters", None),
+            backend="qwen3",
+            voice=getattr(args, "voice", "ryan") or "ryan",
+            language=getattr(args, "language", "english") or "english",
+            instruct=getattr(args, "instruct", None),
+            cast_map=getattr(args, "cast_map", None),
+            solo=(raw_mode == "solo"),
+            batch_size=int(getattr(args, "batch_size", 1) or 1),
+            overwrite=bool(getattr(args, "overwrite", False)),
+            resume=not bool(getattr(args, "overwrite", False)),
+        )
+        cmd_synthesize(synth_args)
+
+        master_args = SimpleNamespace(
+            book=str(project_dir),
+            chapter=getattr(args, "chapter", None),
+            chapters=getattr(args, "chapters", None),
+            preset=getattr(args, "preset", "audible_warm") or "audible_warm",
+            target_lufs=None,
+            true_peak=None,
+            tempo=getattr(args, "tempo", None),
+        )
+        cmd_master(master_args)
+
+        res = package_project(
+            project_dir=project_dir,
+            format_mode=getattr(args, "format", "audiobook"),
+            cover_image=cover,
+            enforce_gate6=bool(getattr(args, "enforce_gate6", False)),
+        )
+        print(f"\n[DONE] Qwen3-TTS Auto Pipeline complete for '{meta['book_id']}':")
+        for k, v in res.get("artifacts", {}).items():
+            print(f"  - {k}: {v}")
+        return
 
     cast_mode = getattr(args, "cast_mode", "ensemble")
     dramatized = (cast_mode != "solo") if hasattr(args, "cast_mode") else args.dramatized

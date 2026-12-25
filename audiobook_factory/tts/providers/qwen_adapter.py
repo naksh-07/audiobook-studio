@@ -18,14 +18,17 @@ Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice (verified on RTX 4050 6 GB VRAM):
 from __future__ import annotations
 
 import asyncio
+import inspect
 import io
 import json
 import os
+import re
 import threading
 import time
 import urllib.error
 import urllib.request
 import wave
+import zlib
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -40,6 +43,68 @@ DEFAULT_NARRATOR_INSTRUCT = (
     "Intimate close-mic human storyteller with relaxed conversational warmth, steady clear phrasing, "
     "subtle emotional nuance, and crisp podcast-style diction. Clean speech only, no sighs, no extra vocal noises."
 )
+
+# Tuned Qwen3-TTS sampling defaults (more consistent than HF hard defaults temp=0.9 / top_p=1.0).
+DEFAULT_NARRATOR_SAMPLING: Dict[str, Any] = {
+    "do_sample": True,
+    "temperature": 0.60,
+    "top_p": 0.88,
+    "top_k": 40,
+    "repetition_penalty": 1.08,
+    "subtalker_dosample": True,
+    "subtalker_temperature": 0.65,
+    "subtalker_top_p": 0.90,
+}
+
+DEFAULT_DIALOGUE_SAMPLING: Dict[str, Any] = {
+    "do_sample": True,
+    "temperature": 0.70,
+    "top_p": 0.90,
+    "top_k": 45,
+    "repetition_penalty": 1.07,
+    "subtalker_dosample": True,
+    "subtalker_temperature": 0.70,
+    "subtalker_top_p": 0.90,
+}
+
+# Physical-noise adjectives/verbs that frequently trigger broken preambles/artifacts on Qwen3-TTS.
+# Negative clauses like "no sighs" / "no laughing noises" are preserved.
+_NOISE_TRIGGER_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?<!no\s)(?<!without\s)\b(?:breathy|breathless(?:ly)?|panting|heaving)\b", re.IGNORECASE), "soft"),
+    (re.compile(r"(?<!no\s)(?<!without\s)\b(?:chuckling|chuckles?|giggling|giggles?|laughing|laughs?|laugh)\b", re.IGNORECASE), "amused"),
+    (re.compile(r"(?<!no\s)(?<!without\s)\b(?:sighing|sighs?|sigh|gasping|gasps?|gasp|sobbing|sobs?|sob|weeping|snorting|snorts?|choking|coughing|sneezing)\b", re.IGNORECASE), ""),
+    (re.compile(r"(?<!no\s)(?<!without\s)\b(?:growling|growls?|snarling|snarls?|hissing|hisses?)\b", re.IGNORECASE), "firm"),
+    (re.compile(r"(?<!no\s)(?<!without\s)\b(?:shaky|trembling|quivering|stammering|stuttering)\b", re.IGNORECASE), "uneasy"),
+)
+
+
+def sanitize_qwen_instruct(instruct: Optional[str]) -> str:
+    """Strips or softens physical-noise trigger words from any Qwen3-TTS style instruct."""
+    text = (instruct or "").strip()
+    if not text:
+        return ""
+    for pat, repl in _NOISE_TRIGGER_PATTERNS:
+        text = pat.sub(repl, text)
+    text = re.sub(r"\s*,\s*,+", ", ", text)
+    text = re.sub(r"\s{2,}", " ", text)
+    text = text.strip(" ,;")
+    return text
+
+
+def _compute_max_new_tokens(spoken_text: str) -> int:
+    """
+    Computes a safe codec-token ceiling proportional to spoken text length.
+    Qwen3-TTS 12Hz codec emits ~12 tokens/sec; generous 2.2x headroom avoids
+    truncating slow dramatic reads while capping runaway EOS loops.
+    """
+    chars = max(1, len((spoken_text or "").strip()))
+    est = int((chars / 10.0) * 12.0 * 2.2) + 80
+    return max(160, min(1536, est))
+
+
+def _speaker_seed(speaker: str, seed_offset: int = 0) -> int:
+    base = zlib.crc32((speaker or "ryan").strip().lower().encode("utf-8")) & 0x7FFFFFFF
+    return (base + int(seed_offset) * 9973) & 0x7FFFFFFF
 
 # Rich acting-oriented instruct cues tuned for Qwen3-TTS:
 # Avoid physical-noise words ("breathy", "breathless", "shaky", "panting", "sweating") that
@@ -166,18 +231,18 @@ def resolve_qwen_language(language: Optional[str]) -> str:
 
 
 def build_qwen_instruct(request: CanonicalTTSRequest, default_instruct: Optional[str] = None) -> str:
-    """Builds a natural-language `instruct` style prompt from DeliveryIntent and metadata."""
+    """Builds a clean natural-language `instruct` style prompt from DeliveryIntent and metadata."""
     meta_instruct = request.metadata.get("instruct")
     if meta_instruct and str(meta_instruct).strip():
-        return str(meta_instruct).strip()
+        return sanitize_qwen_instruct(str(meta_instruct))
 
     intent = request.delivery_intent
     if intent.raw_style_descriptor and intent.raw_style_descriptor.strip():
-        return intent.raw_style_descriptor.strip()
+        return sanitize_qwen_instruct(intent.raw_style_descriptor)
 
     is_narrator = (request.speaker or "Narrator").strip().lower() in ("narrator", "narration", "")
     if is_narrator:
-        return default_instruct or DEFAULT_NARRATOR_INSTRUCT
+        return sanitize_qwen_instruct(default_instruct or DEFAULT_NARRATOR_INSTRUCT)
 
     parts: List[str] = []
     emotion = (intent.emotion or "").strip().lower()
@@ -201,8 +266,10 @@ def build_qwen_instruct(request: CanonicalTTSRequest, default_instruct: Optional
         parts.append(style)
 
     if not parts:
-        return default_instruct or "Natural, expressive close-mic conversational English speech with genuine human inflection."
-    return ", ".join(parts).capitalize() + "."
+        return sanitize_qwen_instruct(
+            default_instruct or "Natural, expressive close-mic conversational English speech with genuine human inflection."
+        )
+    return sanitize_qwen_instruct(", ".join(parts).capitalize() + ".")
 
 
 def float_audio_to_pcm16(audio: np.ndarray) -> bytes:
@@ -249,12 +316,45 @@ class QwenTTSAdapter(BaseTTSModelAdapter):
         self.attn_implementation: str = cfg.get("attn_implementation", os.environ.get("QWEN_ATTN_IMPL", "sdpa"))
         self.default_instruct: str = cfg.get("default_instruct", DEFAULT_NARRATOR_INSTRUCT)
         self.timeout_sec: float = float(cfg.get("timeout_sec", 120.0))
+        self.enable_deterministic_seed: bool = bool(cfg.get("enable_deterministic_seed", True))
+        self.narrator_sampling: Dict[str, Any] = dict(DEFAULT_NARRATOR_SAMPLING)
+        self.dialogue_sampling: Dict[str, Any] = dict(DEFAULT_DIALOGUE_SAMPLING)
+        env_temp = os.environ.get("QWEN_TEMPERATURE")
+        if cfg.get("temperature") is not None or env_temp:
+            t_val = float(cfg.get("temperature") if cfg.get("temperature") is not None else env_temp)
+            self.narrator_sampling["temperature"] = t_val
+            self.dialogue_sampling["temperature"] = min(0.90, t_val + 0.08)
+        for k in ("top_p", "top_k", "repetition_penalty", "subtalker_temperature", "subtalker_top_p"):
+            if cfg.get(k) is not None:
+                self.narrator_sampling[k] = cfg[k]
+                self.dialogue_sampling[k] = cfg[k]
 
         self._model_loader = model_loader
         self._model: Any = None
         self._model_lock = threading.Lock()
         self._device: Optional[str] = None
         self._load_time_sec: Optional[float] = None
+        self._accepts_gen_kwargs: Optional[bool] = None
+
+    def get_sampling_profile(self, is_narrator: bool = True, temperature_delta: float = 0.0) -> Dict[str, Any]:
+        """Returns tuned Qwen3 generation sampling kwargs for narrator or dialogue."""
+        base = dict(self.narrator_sampling if is_narrator else self.dialogue_sampling)
+        t_cur = float(base.get("temperature", 0.60)) + float(temperature_delta)
+        base["temperature"] = round(max(0.30, min(0.90, t_cur)), 3)
+        st_cur = float(base.get("subtalker_temperature", 0.65)) + float(temperature_delta) * 0.5
+        base["subtalker_temperature"] = round(max(0.30, min(0.90, st_cur)), 3)
+        return base
+
+    def _model_supports_kwargs(self, model: Any) -> bool:
+        if self._accepts_gen_kwargs is not None:
+            return self._accepts_gen_kwargs
+        try:
+            sig = inspect.signature(model.generate_custom_voice)
+            supports = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+        except Exception:
+            supports = False
+        self._accepts_gen_kwargs = supports
+        return supports
 
     def get_model_metadata(self) -> Dict[str, Any]:
         return {
@@ -349,7 +449,12 @@ class QwenTTSAdapter(BaseTTSModelAdapter):
         except Exception:
             pass
 
-    def synthesize_chunk(self, request: CanonicalTTSRequest) -> SynthesizedAudioChunk:
+    def synthesize_chunk(
+        self,
+        request: CanonicalTTSRequest,
+        seed_offset: int = 0,
+        temperature_delta: float = 0.0,
+    ) -> SynthesizedAudioChunk:
         """Synthesizes a single CanonicalTTSRequest (fail-closed, zero mock audio)."""
         ok, errors = self.validate_request_compatibility(request)
         if not ok:
@@ -358,13 +463,20 @@ class QwenTTSAdapter(BaseTTSModelAdapter):
         if self.mode == "http":
             return self._synthesize_http(request)
 
-        return self.synthesize_batch([request], batch_size=1)[0]
+        return self.synthesize_batch(
+            [request],
+            batch_size=1,
+            seed_offset=seed_offset,
+            temperature_delta=temperature_delta,
+        )[0]
 
     def synthesize_batch(
         self,
         requests: Sequence[CanonicalTTSRequest],
         batch_size: int = 1,
         on_chunk_done: Optional[Callable[[int, SynthesizedAudioChunk], None]] = None,
+        seed_offset: int = 0,
+        temperature_delta: float = 0.0,
     ) -> List[SynthesizedAudioChunk]:
         """
         Synthesizes multiple requests with a single model load and Alexandria-style
@@ -391,22 +503,36 @@ class QwenTTSAdapter(BaseTTSModelAdapter):
         model = self._ensure_model_loaded()
         eff_batch = max(1, int(batch_size))
 
-        # Group by text length while honoring both eff_batch and combined char budget
-        # (prevents 2 huge chunks from spiking past 6 GB VRAM on RTX 4050).
+        # Bucket by role (narrator vs dialogue) before length grouping so narrator
+        # never inherits dialogue temperature/top_p in a mixed sub-batch.
         max_batch_chars = int(self.config.get("max_batch_chars", 950))
-        indexed = sorted(enumerate(requests), key=lambda pair: len(pair[1].spoken_text))
+        def _is_narr_req(r: CanonicalTTSRequest) -> bool:
+            return (r.speaker or "Narrator").strip().lower() in ("narrator", "narration", "")
+
+        indexed = sorted(
+            enumerate(requests),
+            key=lambda pair: (0 if _is_narr_req(pair[1]) else 1, len(pair[1].spoken_text)),
+        )
         sub_batches: List[List[Tuple[int, CanonicalTTSRequest]]] = []
         cur_sub: List[Tuple[int, CanonicalTTSRequest]] = []
         cur_chars = 0
+        cur_is_narr: Optional[bool] = None
         for item in indexed:
             item_chars = len(item[1].spoken_text)
-            if cur_sub and (len(cur_sub) >= eff_batch or (cur_chars + item_chars > max_batch_chars)):
+            item_is_narr = _is_narr_req(item[1])
+            if cur_sub and (
+                item_is_narr != cur_is_narr
+                or len(cur_sub) >= eff_batch
+                or (cur_chars + item_chars > max_batch_chars)
+            ):
                 sub_batches.append(cur_sub)
                 cur_sub = [item]
                 cur_chars = item_chars
+                cur_is_narr = item_is_narr
             else:
                 cur_sub.append(item)
                 cur_chars += item_chars
+                cur_is_narr = item_is_narr
         if cur_sub:
             sub_batches.append(cur_sub)
 
@@ -416,7 +542,13 @@ class QwenTTSAdapter(BaseTTSModelAdapter):
 
         for sub in sub_batches:
             try:
-                sub_chunks = self._run_local_subbatch(model, [r for _, r in sub], torch)
+                sub_chunks = self._run_local_subbatch(
+                    model,
+                    [r for _, r in sub],
+                    torch,
+                    seed_offset=seed_offset,
+                    temperature_delta=temperature_delta,
+                )
             except RuntimeError as e:
                 if "out of memory" in str(e).lower() and len(sub) > 1:
                     logger.warning(
@@ -426,7 +558,15 @@ class QwenTTSAdapter(BaseTTSModelAdapter):
                         torch.cuda.empty_cache()
                     sub_chunks = []
                     for _, single_req in sub:
-                        sub_chunks.extend(self._run_local_subbatch(model, [single_req], torch))
+                        sub_chunks.extend(
+                            self._run_local_subbatch(
+                                model,
+                                [single_req],
+                                torch,
+                                seed_offset=seed_offset,
+                                temperature_delta=temperature_delta,
+                            )
+                        )
                 else:
                     raise
 
@@ -442,11 +582,31 @@ class QwenTTSAdapter(BaseTTSModelAdapter):
         model: Any,
         sub_reqs: List[CanonicalTTSRequest],
         torch_mod: Any,
+        seed_offset: int = 0,
+        temperature_delta: float = 0.0,
     ) -> List[SynthesizedAudioChunk]:
         texts = [r.spoken_text.strip() for r in sub_reqs]
         speakers = [resolve_qwen_speaker(r.voice_id) for r in sub_reqs]
         languages = [resolve_qwen_language(r.language) for r in sub_reqs]
         instructs = [build_qwen_instruct(r, self.default_instruct) for r in sub_reqs]
+        all_narrator = all(
+            (r.speaker or "Narrator").strip().lower() in ("narrator", "narration", "")
+            for r in sub_reqs
+        )
+        gen_kwargs = self.get_sampling_profile(
+            is_narrator=all_narrator,
+            temperature_delta=temperature_delta,
+        )
+        gen_kwargs["max_new_tokens"] = max(_compute_max_new_tokens(t) for t in texts)
+        eff_seed: Optional[int] = None
+        if self.enable_deterministic_seed:
+            eff_seed = _speaker_seed(speakers[0], seed_offset=seed_offset)
+            try:
+                torch_mod.manual_seed(eff_seed)
+                if hasattr(torch_mod, "cuda") and torch_mod.cuda.is_available():
+                    torch_mod.cuda.manual_seed_all(eff_seed)
+            except Exception:
+                eff_seed = None
 
         try:
             if hasattr(torch_mod, "cuda") and torch_mod.cuda.is_available():
@@ -454,6 +614,7 @@ class QwenTTSAdapter(BaseTTSModelAdapter):
         except Exception:
             pass
 
+        pass_kwargs = gen_kwargs if self._model_supports_kwargs(model) else {}
         t0 = time.time()
         with torch_mod.inference_mode():
             if len(sub_reqs) == 1:
@@ -462,6 +623,7 @@ class QwenTTSAdapter(BaseTTSModelAdapter):
                     language=languages[0],
                     speaker=speakers[0],
                     instruct=instructs[0],
+                    **pass_kwargs,
                 )
             else:
                 wavs, sr = model.generate_custom_voice(
@@ -469,6 +631,7 @@ class QwenTTSAdapter(BaseTTSModelAdapter):
                     language=languages,
                     speaker=speakers,
                     instruct=instructs,
+                    **pass_kwargs,
                 )
         elapsed = time.time() - t0
         peak_vram_gib: Optional[float] = None
@@ -504,6 +667,9 @@ class QwenTTSAdapter(BaseTTSModelAdapter):
                         "mode": "local",
                         "language": lang,
                         "instruct": inst,
+                        "seed": eff_seed,
+                        "temperature": gen_kwargs.get("temperature"),
+                        "max_new_tokens": gen_kwargs.get("max_new_tokens"),
                         "batch_size": len(sub_reqs),
                         "batch_elapsed_sec": round(elapsed, 3),
                         "peak_vram_gib": peak_vram_gib,

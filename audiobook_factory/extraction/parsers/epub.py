@@ -69,7 +69,7 @@ class EPUBStructuralHTMLParser(HTMLParser):
         if anchor:
             self.current_anchor = anchor
 
-        if tag in ("h1", "h2", "h3", "h4", "h5", "h6", "p", "blockquote", "hr", "table", "math"):
+        if tag in ("h1", "h2", "h3", "h4", "h5", "h6", "p", "blockquote", "div", "li", "pre", "hr", "table", "math"):
             self._flush_current_block()
             self.current_tag = tag
             self.current_attrs = attr_dict
@@ -81,6 +81,7 @@ class EPUBStructuralHTMLParser(HTMLParser):
                     tag="hr",
                     attrs=attr_dict,
                 )
+                self.current_tag = None
         elif tag == "br":
             self.current_pieces.append("\n")
 
@@ -92,7 +93,7 @@ class EPUBStructuralHTMLParser(HTMLParser):
         if self.ignore_depth > 0:
             return
 
-        if tag in ("h1", "h2", "h3", "h4", "h5", "h6", "p", "blockquote", "table", "math"):
+        if tag in ("h1", "h2", "h3", "h4", "h5", "h6", "p", "blockquote", "div", "li", "pre", "table", "math"):
             self._flush_current_block()
             self.current_tag = None
             self.current_attrs = {}
@@ -151,6 +152,7 @@ class EPUBStructuralHTMLParser(HTMLParser):
             attrs=attrs,
             metadata=meta,
         )
+        self.current_anchor = None
 
     def _emit_block(
         self,

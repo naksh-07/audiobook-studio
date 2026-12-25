@@ -120,11 +120,30 @@ def audit_gate6a_voice_continuity(
         except Exception as e:
             logger.warning(f"Failed to read cast_lock.json: {e}")
 
+    # Offline Qwen3 synthesis manifests (audio_chunks/c*_synthesis_manifest.json)
+    audio_chunks_dir = pdir / "audio_chunks"
+    if audio_chunks_dir.exists():
+        for mf in sorted(audio_chunks_dir.glob("c*_synthesis_manifest.json")):
+            try:
+                mdata = json.loads(mf.read_text(encoding="utf-8"))
+                for spk_k, vid in (mdata.get("voice_map") or {}).items():
+                    if spk_k and vid and spk_k.lower() not in ("__solo__", "narrator", "narration"):
+                        canonical_voices.setdefault(spk_k, str(vid))
+                for seg in (mdata.get("segments") or []):
+                    sp = str(seg.get("speaker") or "").strip()
+                    vid = str(seg.get("voice_id") or "").strip()
+                    if sp and vid and sp.lower() not in ("narrator", "narration", "foley", "sfx"):
+                        canonical_voices.setdefault(sp, vid)
+                        canonical_voices.setdefault(sp.lower(), vid)
+            except Exception as e:
+                logger.warning(f"Failed to read synthesis manifest {mf.name}: {e}")
+
     scripts_dir = pdir / "scripts"
     script_files = sorted(scripts_dir.glob("chapter_*_script.json")) if scripts_dir.exists() else []
 
     speaker_chapter_map: Dict[str, Set[str]] = {}
     character_observed_voices: Dict[str, Dict[str, Set[str]]] = {}
+    canonical_voices_low = {k.lower(): v for k, v in canonical_voices.items()}
 
     for sf in script_files:
         ch_name = sf.stem.replace("_script", "")
@@ -135,16 +154,16 @@ def audit_gate6a_voice_continuity(
                 if sp.lower() in ("narrator", "foley", "sfx"):
                     continue
                 speaker_chapter_map.setdefault(sp, set()).add(ch_name)
-                assigned = canonical_voices.get(sp)
+                assigned = canonical_voices.get(sp) or canonical_voices_low.get(sp.lower())
                 if assigned:
                     character_observed_voices.setdefault(sp, {}).setdefault(assigned, set()).add(ch_name)
         except Exception as e:
             logger.debug(f"Could not parse script {sf.name}: {e}")
 
     for char, chaps in speaker_chapter_map.items():
-        if char not in canonical_voices:
+        if char not in canonical_voices and char.lower() not in canonical_voices_low:
             errors.append(
-                f"Character '{char}' speaks in chapter(s) {sorted(list(chaps))} but has no canonical voice assignment in cast_lock.json / voice_registry.json."
+                f"Character '{char}' speaks in chapter(s) {sorted(list(chaps))} but has no canonical voice assignment in cast_lock.json / voice_registry.json / synthesis manifest."
             )
         else:
             voice_assignments = character_observed_voices.get(char, {})
@@ -171,7 +190,7 @@ def audit_gate6a_voice_continuity(
 
 def audit_gate6b_loudness_continuity(
     chapter_files: List[Path],
-    target_lufs: float = -19.0,
+    target_lufs: Optional[float] = None,
     max_variance: float = 1.0,
     strict: bool = False,
     true_peak_ceiling: float = -1.4,
@@ -180,10 +199,15 @@ def audit_gate6b_loudness_continuity(
     Gate 6B: Loudness Continuity Auditor.
     Verifies that all mastered chapters adhere to target integrated LUFS (+/- max_variance)
     and true peak ceiling <= true_peak_ceiling dBTP, preventing jarring volume jumps between chapters.
+    When target_lufs is None, reads target_lufs from chapter mastering ledger(s) (default -19.0 LUFS).
     When strict=True, FFmpeg probe failures or unparseable outputs fail-closed immediately.
     """
     errors: List[str] = []
     chapter_metrics = []
+    resolved_target_lufs = float(target_lufs) if target_lufs is not None else -19.0
+    target_from_ledger = False
+    ledger_presets: Set[str] = set()
+    ledger_targets: Set[float] = set()
 
     if not chapter_files:
         return AuditResult(
@@ -229,6 +253,7 @@ def audit_gate6b_loudness_continuity(
 
                     for cand in (
                         ldata.get("integrated_lufs"),
+                        ldata.get("output_lufs"),
                         analysis_after.get("integrated_lufs"),
                         meta_data.get("integrated_lufs"),
                         ldata.get("measured_loudness_lufs"),
@@ -242,6 +267,7 @@ def audit_gate6b_loudness_continuity(
 
                     for cand in (
                         ldata.get("true_peak_dbtp"),
+                        ldata.get("output_true_peak_dbtp"),
                         analysis_after.get("true_peak_dbtp"),
                         meta_data.get("true_peak_dbtp"),
                     ):
@@ -251,6 +277,23 @@ def audit_gate6b_loudness_continuity(
                                 break
                             except (ValueError, TypeError):
                                 pass
+
+                    if target_lufs is None and ldata.get("preset"):
+                        ledger_presets.add(str(ldata["preset"]).strip().lower())
+                    if target_lufs is None and ldata.get("target_lufs") is not None:
+                        try:
+                            t_val = float(ldata["target_lufs"])
+                            ledger_targets.add(round(t_val, 2))
+                            if not target_from_ledger:
+                                resolved_target_lufs = t_val
+                                target_from_ledger = True
+                        except (ValueError, TypeError):
+                            pass
+                    if target_lufs is None and ldata.get("target_true_peak_dbtp") is not None:
+                        try:
+                            true_peak_ceiling = min(true_peak_ceiling, float(ldata["target_true_peak_dbtp"]) + 0.1)
+                        except (ValueError, TypeError):
+                            pass
             except Exception as e:
                 logger.debug(f"Failed to read mastering ledger {ledger_path.name}: {e}")
 
@@ -285,7 +328,7 @@ def audit_gate6b_loudness_continuity(
                 continue
 
         measured_lufs_list.append(m_lufs)
-        deviation = abs(m_lufs - target_lufs)
+        deviation = abs(m_lufs - resolved_target_lufs)
         chapter_metrics.append({
             "file": c_path.name,
             "measured_lufs": m_lufs,
@@ -295,19 +338,28 @@ def audit_gate6b_loudness_continuity(
 
         if deviation > max_variance:
             errors.append(
-                f"Chapter {c_path.name} loudness {m_lufs:.1f} LUFS deviates by {deviation:.1f} LU from target {target_lufs:.1f} LUFS (max allowable {max_variance:.1f} LU)"
+                f"Chapter {c_path.name} loudness {m_lufs:.1f} LUFS deviates by {deviation:.1f} LU from target {resolved_target_lufs:.1f} LUFS (max allowable {max_variance:.1f} LU)"
             )
         if m_tp > true_peak_ceiling:
             errors.append(
                 f"Chapter {c_path.name} true peak {m_tp:.1f} dBTP exceeds ceiling {true_peak_ceiling:.1f} dBTP"
             )
 
+    if len(ledger_presets) > 1:
+        errors.append(
+            f"Mixed mastering presets detected across chapters: {sorted(ledger_presets)}. Re-master with one consistent preset."
+        )
+    if len(ledger_targets) > 1 and (max(ledger_targets) - min(ledger_targets)) > 0.5:
+        errors.append(
+            f"Mixed target LUFS values detected across chapters: {sorted(ledger_targets)}."
+        )
+
     details = {
-        "target_lufs": target_lufs,
+        "target_lufs": resolved_target_lufs,
         "max_variance": max_variance,
         "total_chapters_measured": len(measured_lufs_list),
         "chapter_metrics": chapter_metrics,
-        "average_lufs": round(sum(measured_lufs_list) / len(measured_lufs_list), 2) if measured_lufs_list else target_lufs,
+        "average_lufs": round(sum(measured_lufs_list) / len(measured_lufs_list), 2) if measured_lufs_list else resolved_target_lufs,
     }
 
     passed = len(errors) == 0
@@ -403,7 +455,9 @@ def audit_gate6c_toc_monotonicity(
     if isinstance(chapter_files_or_project_dir, (str, Path)):
         p = Path(chapter_files_or_project_dir)
         if p.is_dir():
-            cfiles = sorted((p / "mastered").glob("chapter_*_cinematic.m4a"))
+            cfiles = sorted((p / "mastered").glob("chapter_*_mastered.m4a"))
+            if not cfiles:
+                cfiles = sorted((p / "mastered").glob("chapter_*_cinematic.m4a"))
             if not cfiles:
                 cfiles = sorted((p / "mastered").glob("chapter_*_dialogue.wav"))
             if not cfiles:

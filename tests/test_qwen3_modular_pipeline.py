@@ -240,7 +240,9 @@ def test_mastering_presets_and_stitcher(tmp_path: Path):
     assert get_mastering_preset("audible_warm").analog_warmth > 0.0
     assert get_mastering_preset("audible_warm").booth_reverb_wet > 0.0
     assert get_mastering_preset("studio_clear").target_lufs == -16.5
-    assert get_mastering_preset("clear_cast").target_lufs == -16.5
+    assert get_mastering_preset("clear_cast").target_lufs == -17.5
+    assert "aecho" not in get_mastering_preset("clear_cast").eq_and_dynamics
+    assert get_mastering_preset("clear_cast").booth_reverb_wet > 0.0
     assert get_mastering_preset("clear_cast").spatial_cast_pan is True
     assert get_mastering_preset("clear_cast").max_chunk_gain_db == 8.5
     assert get_mastering_preset("clear_cast").room_tone_dbfs == -65.0

@@ -79,7 +79,7 @@ class ChapterDeliveryEncoder:
         src = Path(input_wav).resolve()
         dst = Path(output_m4a).resolve()
         if not src.exists():
-            logger.warning(f"Input master file {src} not found on disk before encoding.")
+            raise FileNotFoundError(f"Input master file not found: {src}")
 
         dst.parent.mkdir(parents=True, exist_ok=True)
         tmp_dst = dst.with_suffix(f".tmp_{os.getpid()}_{uuid.uuid4().hex[:6]}.m4a")
@@ -157,8 +157,16 @@ class ChapterDeliveryEncoder:
                     if proc_trim.returncode == 0:
                         _atomic_replace(tmp_reencode, dst)
                         new_tp = self.probe_true_peak(dst)
-                        new_tp_str = f"{new_tp:.2f} dBTP" if new_tp is not None else "verified"
-                        logger.info(f"[+] Closed-loop remediation successful: final True Peak {new_tp_str} for {dst.name}")
+                        if new_tp is not None and new_tp <= max_true_peak_dbtp:
+                            logger.info(
+                                f"[+] Closed-loop remediation successful: final True Peak {new_tp:.2f} dBTP for {dst.name}"
+                            )
+                        else:
+                            tp_label = f"{new_tp:.2f} dBTP" if new_tp is not None else "unknown"
+                            logger.warning(
+                                f"[!] Closed-loop trim re-encode completed for {dst.name}, "
+                                f"but True Peak ({tp_label}) still exceeds ceiling {max_true_peak_dbtp:.2f} dBTP."
+                            )
                     else:
                         if tmp_reencode.exists():
                             tmp_reencode.unlink(missing_ok=True)

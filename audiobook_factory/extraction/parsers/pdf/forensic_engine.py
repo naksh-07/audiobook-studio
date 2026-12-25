@@ -39,7 +39,8 @@ class ForensicPDFEngine:
         self.file_path = Path(file_path).resolve()
         if not self.file_path.exists():
             raise FileNotFoundError(f"PDF file not found: {self.file_path}")
-        self.escalation_engine = escalation_engine or GeminiVisionPDFExtractor()
+        # Disabled by default in offline Qwen3 mode; callers opt in explicitly by passing escalation_engine.
+        self.escalation_engine = escalation_engine
 
     def extract_pages(self) -> Tuple[List[str], List[PageQualityAudit], List[int]]:
         """

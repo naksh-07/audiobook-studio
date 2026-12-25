@@ -118,10 +118,11 @@ def clean_screenplay_pass2(
                 elif prefix.replace("_", " ") in alias_map:
                     speaker = alias_map[prefix.replace("_", " ")]
 
-            # Substring / compound moniker matching (e.g. "श्री रामदास" -> "रामदास")
+            # Word-boundary moniker matching (prevents "Ann" from stealing "Hannah"'s lines).
             if speaker not in alias_map.values():
-                for alias_k, canon_v in alias_map.items():
-                    if len(alias_k) >= 3 and (alias_k in speaker.lower() or speaker.lower() in alias_k):
+                spk_low = speaker.lower()
+                for alias_k, canon_v in sorted(alias_map.items(), key=lambda kv: len(kv[0]), reverse=True):
+                    if len(alias_k) >= 3 and re.search(rf"(?<!\w){re.escape(alias_k)}(?!\w)", spk_low):
                         speaker = canon_v
                         break
 
@@ -506,7 +507,7 @@ def stitch_split_dialogue_turns(segments: List[Dict[str, Any]]) -> List[Dict[str
                 "कहा", "बोला", "पूछा", "बोली", "फुसफुसाया", "फुसफुसाई", "चिल्लाया",
                 "दहाड़ा", "बुदबुदाया", "जवाब दिया", "कहा उसने", "उसने कहा",
             )
-            is_speech_tag = narr_words <= 6 and any(v in narr_text.lower() for v in speech_verbs)
+            is_speech_tag = narr_words <= 12 and any(v in narr_text.lower() for v in speech_verbs)
 
             if is_speech_tag:
                 d1 = segments[i].get("text", "").strip()

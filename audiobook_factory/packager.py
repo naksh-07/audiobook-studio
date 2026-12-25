@@ -5,6 +5,7 @@ Combines mastered chapter audio files, injects FFMETADATA1 chapter markers,
 embeds cover art, and writes industry-standard .m4b audiobooks.
 """
 
+from datetime import datetime
 import os
 import re
 import shutil
@@ -90,6 +91,7 @@ def generate_ffmetadata(
     """Generate standard FFMETADATA1 file with title, author, and chapter timestamps."""
     t = _escape_ffmetadata(metadata.get("title", "Audiobook"))
     a = _escape_ffmetadata(metadata.get("author", "Unknown Author"))
+    year = _escape_ffmetadata(metadata.get("year") or metadata.get("date") or str(datetime.now().year))
     lines = [
         ";FFMETADATA1",
         f"title={t}",
@@ -97,7 +99,7 @@ def generate_ffmetadata(
         f"album_artist={a}",
         f"album={t}",
         "genre=Audiobook",
-        "date=2026",
+        f"date={year}",
         "",
     ]
 
@@ -159,7 +161,7 @@ def package_m4b_audiobook(
         if manifest and manifest.packaging_specs and manifest.packaging_specs.cover_art_path:
             cover_image = manifest.packaging_specs.cover_art_path
         else:
-            for ext in ("cover.jpg", "cover.jpeg", "cover.png", "cover.webp"):
+            for ext in ("cover.jpg", "cover.jpeg", "cover.png"):
                 cand_cover = project_dir / ext
                 if cand_cover.exists():
                     cover_image = cand_cover
@@ -168,6 +170,8 @@ def package_m4b_audiobook(
     if not output_filename:
         safe_name = "".join(c for c in title if c.isalnum() or c in (" ", "_", "-")).strip().replace(" ", "_")
         output_filename = f"{safe_name}.m4b"
+    else:
+        output_filename = Path(output_filename).name
 
     final_m4b = output_dir / output_filename
     from audiobook_factory.tts.constants import get_ffmpeg

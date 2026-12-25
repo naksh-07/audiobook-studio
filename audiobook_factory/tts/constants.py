@@ -6,8 +6,7 @@ Provides default environment configuration, numeral normalizations, and FFmpeg/A
 
 from __future__ import annotations
 import os
-import shutil
-from pathlib import Path
+from audiobook_factory.audio_utils import get_ffmpeg, get_ffprobe
 from audiobook_factory.key_manager import get_persistent_key_pool
 
 # Default Configuration from Environment
@@ -23,50 +22,17 @@ DEFAULT_WORKERS = 1
 DEFAULT_RPM = float(os.environ.get("GEMINI_TTS_RPM", "15.0"))
 
 
-def get_ffmpeg() -> str:
-    """Resolve FFmpeg binary path safely across Windows and Linux."""
-    ffmpeg_bin = shutil.which("ffmpeg")
-    if ffmpeg_bin:
-        return ffmpeg_bin
-
-    # Windows standard paths
-    fallbacks = [
-        Path("C:/ffmpeg/bin/ffmpeg.exe"),
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft/WinGet/Links/ffmpeg.exe",
-        Path(os.environ.get("ProgramFiles", "")) / "ffmpeg/bin/ffmpeg.exe",
-    ]
-    for fb in fallbacks:
-        if fb.exists():
-            return str(fb)
-    return "ffmpeg"
-
-
-def get_ffprobe() -> str:
-    """Resolve FFprobe binary path safely across Windows and Linux."""
-    probe_bin = shutil.which("ffprobe")
-    if probe_bin:
-        return probe_bin
-
-    # Windows standard paths
-    fallbacks = [
-        Path("C:/ffmpeg/bin/ffprobe.exe"),
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft/WinGet/Links/ffprobe.exe",
-        Path(os.environ.get("ProgramFiles", "")) / "ffmpeg/bin/ffprobe.exe",
-    ]
-    for fb in fallbacks:
-        if fb.exists():
-            return str(fb)
-    return "ffprobe"
-
-
 def get_gemini_api_key() -> str:
     """Acquires the next eligible active API key from the persistent SQLite quota pool."""
     pool = get_persistent_key_pool()
     return pool.get_key(service="tts")
 
 
-# Singleton instance for backwards compatibility
-global_key_pool = get_persistent_key_pool()
+def __getattr__(name: str):
+    # Lazy singleton so importing get_ffmpeg/get_ffprobe never opens the SQLite key pool.
+    if name == "global_key_pool":
+        return get_persistent_key_pool()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 NUMERAL_NORMALIZATION = {

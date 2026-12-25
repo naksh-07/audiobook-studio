@@ -12,6 +12,9 @@ description: >-
 
 This skill governs professional broadcast audio mastering, 4D vocal formant DSP, and dialogue editorial processing adhering to Audible Studios and BBC Radio production standards.
 
+> [!WARNING]
+> **Legacy Reference (Gemini v5.0 baseline)**: Active mastering now runs Qwen3-first presets in `audiobook_factory/audio/presets.py` (`audible_warm`, `clear_cast`, `studio_clear`, `warm`, `clean`, `podcast`) with true-linear two-pass `loudnorm`, float32 stitching, diffuse micro-booth IR, and post-compression room tone. Read `AGENTS.md` before applying older recipes below.
+
 > [!NOTE]
 > On `prestable-v4.0-baseline`, the production engine is **Pure Vocals-Only**. The master pipeline focuses 100% on dialogue clarity, speech dynamics, 4D acoustic formants, and broadcast loudness.
 

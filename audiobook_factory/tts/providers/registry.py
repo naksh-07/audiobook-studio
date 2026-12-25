@@ -105,9 +105,9 @@ class ModelAdapterRegistry:
             if key in self._adapters:
                 return self._adapters[key]
 
-            # 2. Prefix / Family match (e.g. "gemini-*" or "qwen-*")
+            # 2. Safe boundary prefix match (prevents sibling collisions like qwen2 vs qwen3)
             for reg_key, adapter in self._adapters.items():
-                if key.startswith(reg_key) or reg_key.startswith(key.split("-")[0]):
+                if key.startswith(f"{reg_key}-") or reg_key.startswith(f"{key}-"):
                     return adapter
 
             # 3. Fallback to default

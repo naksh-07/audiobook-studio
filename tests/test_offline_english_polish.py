@@ -65,7 +65,7 @@ def test_normalizer_currency_and_markdown_emphasis():
     from audiobook_factory.script.normalizer import normalize_speech_text
 
     assert normalize_speech_text("He paid $50 and ₹500.") == "He paid 50 dollars and 500 rupees."
-    assert normalize_speech_text("Price: $10.50 & €20.") == "Price: 10.50 dollars and 20 euros."
+    assert normalize_speech_text("Price: $10.50 & €20.") == "Price: 10 dollars and 50 cents and 20 euros."
     assert normalize_speech_text("He felt *completely* alone in the **dark** tower.") == (
         "He felt completely alone in the dark tower."
     )
